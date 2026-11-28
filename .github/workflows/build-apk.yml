@@ -37,8 +37,8 @@ jobs:
                   applicationId = "com.fawaz.gta6"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 3
-                  versionName = "1.2"
+                  versionCode = 4
+                  versionName = "1.3"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -393,13 +393,22 @@ jobs:
 
               private fun translate(text: String, done: (String) -> Unit) {
                   cache[text]?.let { done(it); return }
-                  val t = translator
-                  if (translatorReady && t != null) {
-                      t.translate(text)
-                          .addOnSuccessListener { ar -> cache[text] = ar; done(ar) }
-                          .addOnFailureListener { viaGoogle(text, done) }
-                  } else {
-                      viaGoogle(text, done)
+                  Glossary.exact(text)?.let { cache[text] = it; done(it); return }
+                  val src = Glossary.prepare(text)
+                  // Google first (better quality); on-device ML Kit only if Google fails or is slow.
+                  var finished = false
+                  val fallback = Runnable {
+                      if (finished) return@Runnable
+                      val t = translator
+                      if (translatorReady && t != null) {
+                          t.translate(src).addOnSuccessListener { ar ->
+                              if (!finished) { finished = true; cache[text] = ar; done(ar) }
+                          }
+                      }
+                  }
+                  main.postDelayed(fallback, 1500)
+                  viaGoogle(src) { ar ->
+                      if (!finished) { finished = true; main.removeCallbacks(fallback); cache[text] = ar; done(ar) }
                   }
               }
 
@@ -464,7 +473,141 @@ jobs:
           }
           FAWAZ_EOF_2
           mkdir -p app/src/main/java/com/fawaz/gta6
-          cat > app/src/main/java/com/fawaz/gta6/MainActivity.kt <<'FAWAZ_EOF_3'
+          cat > app/src/main/java/com/fawaz/gta6/Glossary.kt <<'FAWAZ_EOF_3'
+          package com.fawaz.gta6
+
+          /** Fixed Arabic for common GTA instructions, so short commands aren't translated word by word. */
+          object Glossary {
+              private val table = mapOf(
+                  "keep right" to "خليك عاليمين",
+                  "keep left" to "خليك عالشمال",
+                  "stay right" to "خليك عاليمين",
+                  "stay left" to "خليك عالشمال",
+                  "turn right" to "لف يمين",
+                  "turn left" to "لف شمال",
+                  "go right" to "روح يمين",
+                  "go left" to "روح شمال",
+                  "go straight" to "كمّل دغري",
+                  "keep going" to "كمّل",
+                  "keep up" to "لحقه وما تضيّعه",
+                  "slow down" to "خفّف السرعة",
+                  "hurry up" to "يلّا بسرعة",
+                  "follow me" to "لحقني",
+                  "follow him" to "لحقه",
+                  "follow her" to "لحقها",
+                  "follow them" to "لحقهم",
+                  "get in" to "طلاع",
+                  "get in the car" to "طلاع عالسيارة",
+                  "get out" to "انزل",
+                  "get out of the car" to "انزل من السيارة",
+                  "get down" to "انبطح",
+                  "take cover" to "تخبّى",
+                  "lose the cops" to "ضيّع الشرطة",
+                  "lose the police" to "ضيّع الشرطة",
+                  "lose your wanted level" to "ضيّع مستوى الملاحقة",
+                  "evade the cops" to "اهرب من الشرطة",
+                  "evade the police" to "اهرب من الشرطة",
+                  "kill them" to "اقتلهم",
+                  "kill him" to "اقتله",
+                  "take them out" to "صفّيهم",
+                  "take him out" to "صفّيه",
+                  "watch out" to "انتبه",
+                  "look out" to "انتبه",
+                  "be careful" to "دير بالك",
+                  "let's go" to "يلّا نمشي",
+                  "lets go" to "يلّا نمشي",
+                  "come on" to "يلّا",
+                  "go go go" to "يلّا يلّا يلّا",
+                  "wait here" to "استنى هون",
+                  "stay here" to "خليك هون",
+                  "stay close" to "خليك قريب",
+                  "stay behind me" to "خليك ورايي",
+                  "pull over" to "صفّ عجنب",
+                  "park the car" to "صفّ السيارة",
+                  "drive" to "سوق",
+                  "drive carefully" to "سوق على مهلك",
+                  "don't kill him" to "لا تقتله",
+                  "dont kill him" to "لا تقتله",
+                  "mission failed" to "فشلت المهمة",
+                  "mission passed" to "نجحت المهمة",
+                  "you died" to "متت",
+                  "wasted" to "متت",
+                  "busted" to "انمسكت",
+                  "you got busted" to "انمسكت",
+                  "the target got away" to "الهدف هرب",
+                  "he's getting away" to "عم يهرب",
+                  "hes getting away" to "عم يهرب",
+                  "go to the marker" to "روح عالعلامة",
+                  "go to the location" to "روح عالمكان",
+                  "go to the waypoint" to "روح عالعلامة",
+                  "head to the marker" to "روح عالعلامة",
+                  "return to the car" to "ارجع عالسيارة",
+                  "return to the vehicle" to "ارجع عالسيارة",
+                  "get back in the car" to "ارجع طلاع عالسيارة",
+                  "get back in the vehicle" to "ارجع طلاع عالسيارة",
+                  "pick up lucia" to "جيب لوسيا",
+                  "pick up jason" to "جيب جايسون",
+                  "wait for lucia" to "استنى لوسيا",
+                  "wait for jason" to "استنى جايسون",
+                  "go to lucia" to "روح لعند لوسيا",
+                  "go to jason" to "روح لعند جايسون",
+                  "what the hell" to "شو هيدا!",
+                  "oh shit" to "يا ويلي",
+                  "holy shit" to "يا ويلي",
+                  "shut up" to "سكوت",
+                  "hands up" to "ارفع إيديك",
+                  "freeze" to "ولا حركة",
+                  "drop it" to "ارمي سلاحك",
+                  "drop the gun" to "ارمي المسدّس",
+                  "hold on" to "استنى شوي",
+                  "got it" to "فهمت",
+                  "no way" to "مستحيل",
+                  "alright" to "تمام",
+                  "all right" to "تمام",
+                  "okay" to "تمام",
+                  "ok" to "تمام"
+              )
+
+              // Phrases replaced inside longer lines before machine translation (English -> clearer English).
+              private val rewrite = listOf(
+                  Regex("\\bkeep right\\b", RegexOption.IGNORE_CASE) to "stay on the right side",
+                  Regex("\\bkeep left\\b", RegexOption.IGNORE_CASE) to "stay on the left side",
+                  Regex("\\blose the cops\\b", RegexOption.IGNORE_CASE) to "escape from the police",
+                  Regex("\\bcops\\b", RegexOption.IGNORE_CASE) to "police",
+                  Regex("\\bwanted level\\b", RegexOption.IGNORE_CASE) to "police chase level",
+                  Regex("\\bgonna\\b", RegexOption.IGNORE_CASE) to "going to",
+                  Regex("\\bwanna\\b", RegexOption.IGNORE_CASE) to "want to",
+                  Regex("\\bgotta\\b", RegexOption.IGNORE_CASE) to "have to",
+                  Regex("\\bain't\\b", RegexOption.IGNORE_CASE) to "is not",
+                  Regex("\\by'all\\b", RegexOption.IGNORE_CASE) to "you all",
+                  Regex("\\bya\\b", RegexOption.IGNORE_CASE) to "you",
+                  Regex("\\bcuz\\b", RegexOption.IGNORE_CASE) to "because",
+                  Regex("\\bbro\\b", RegexOption.IGNORE_CASE) to "brother",
+                  Regex("\\bnah\\b", RegexOption.IGNORE_CASE) to "no",
+                  Regex("\\byeah\\b", RegexOption.IGNORE_CASE) to "yes"
+              )
+
+              fun norm(s: String) = s.lowercase().replace('’', '\'')
+                  .replace(Regex("[^a-z' ]"), " ").replace(Regex("\\s+"), " ").trim()
+
+              fun exact(text: String): String? {
+                  val n = norm(text)
+                  table[n]?.let { return it }
+                  // Speaker label "Lucia: Keep right." -> keep name
+                  val m = Regex("^([A-Za-z]+)\\s*:\\s*(.+)$").find(text.trim())
+                  if (m != null) table[norm(m.groupValues[2])]?.let { return m.groupValues[1] + ": " + it }
+                  return null
+              }
+
+              fun prepare(text: String): String {
+                  var t = text.replace('’', '\'')
+                  for ((r, v) in rewrite) t = t.replace(r, v)
+                  return t
+              }
+          }
+          FAWAZ_EOF_3
+          mkdir -p app/src/main/java/com/fawaz/gta6
+          cat > app/src/main/java/com/fawaz/gta6/MainActivity.kt <<'FAWAZ_EOF_4'
           package com.fawaz.gta6
 
           import android.Manifest
@@ -725,9 +868,9 @@ jobs:
 
               override fun onDestroy() { ui.removeCallbacksAndMessages(null); mqtt.close(); super.onDestroy() }
           }
-          FAWAZ_EOF_3
+          FAWAZ_EOF_4
           mkdir -p app/src/main/java/com/fawaz/gta6
-          cat > app/src/main/java/com/fawaz/gta6/Mqtt.kt <<'FAWAZ_EOF_4'
+          cat > app/src/main/java/com/fawaz/gta6/Mqtt.kt <<'FAWAZ_EOF_5'
           package com.fawaz.gta6
 
           import okhttp3.OkHttpClient
@@ -857,20 +1000,20 @@ jobs:
               fun ping() = clients.forEach { it.ping() }
               fun close() = clients.forEach { it.close() }
           }
-          FAWAZ_EOF_4
-          cat > build.gradle.kts <<'FAWAZ_EOF_5'
+          FAWAZ_EOF_5
+          cat > build.gradle.kts <<'FAWAZ_EOF_6'
           plugins {
               id("com.android.application") version "8.5.2" apply false
               id("org.jetbrains.kotlin.android") version "1.9.24" apply false
           }
-          FAWAZ_EOF_5
-          cat > gradle.properties <<'FAWAZ_EOF_6'
+          FAWAZ_EOF_6
+          cat > gradle.properties <<'FAWAZ_EOF_7'
           android.useAndroidX=true
           org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
           kotlin.code.style=official
           android.nonTransitiveRClass=true
-          FAWAZ_EOF_6
-          cat > settings.gradle.kts <<'FAWAZ_EOF_7'
+          FAWAZ_EOF_7
+          cat > settings.gradle.kts <<'FAWAZ_EOF_8'
           pluginManagement {
               repositories { google(); mavenCentral(); gradlePluginPortal() }
           }
@@ -880,7 +1023,7 @@ jobs:
           }
           rootProject.name = "FawazGTA6"
           include(":app")
-          FAWAZ_EOF_7
+          FAWAZ_EOF_8
       - name: Build
         working-directory: apk
         run: gradle :app:assembleDebug --no-daemon --stacktrace
