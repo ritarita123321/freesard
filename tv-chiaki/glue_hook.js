@@ -4,7 +4,7 @@
   try {
     if (typeof EmssCommon === 'undefined' || typeof BroadcastChannel === 'undefined') return;
     var bc = new BroadcastChannel('fawaz');
-    var want = false, forced = false, calls = 0, keys = 0, vids = 0, lastStat = 0, kinds = '';
+    var want = false, forced = false, calls = 0, keys = 0, vids = 0, lastStat = 0, kinds = '', codec = '', nalSeen = {}, hdr = null;
     bc.onmessage = function (e) { if (e.data === 'want') { want = true; forced = false; } };
     function u8of(r) {
       if (!r) return null;
@@ -15,12 +15,23 @@
       return null;
     }
     function startCode(u) { return u.length > 5 && u[0] === 0 && u[1] === 0 && (u[2] === 1 || (u[2] === 0 && u[3] === 1)); }
-    function isIdr(u) {
-      var n = Math.min(u.length - 4, 8192);
-      for (var i = 0; i < n; i++) if (u[i] === 0 && u[i + 1] === 0 && (u[i + 2] === 1 || (u[i + 2] === 0 && u[i + 3] === 1))) {
-        var o = u[i + 2] === 1 ? i + 3 : i + 4; if ((u[o] & 0x1f) === 5) return true;
+    // returns {key, hdr, hevc}
+    function scan(u) {
+      var r = { key: false, hdr: false, hevc: false, h264: false }, n = Math.min(u.length - 4, 16384), cnt = 0;
+      for (var i = 0; i < n && cnt < 12; i++) if (u[i] === 0 && u[i + 1] === 0 && (u[i + 2] === 1 || (u[i + 2] === 0 && u[i + 3] === 1))) {
+        var o = u[i + 2] === 1 ? i + 3 : i + 4, b = u[o]; cnt++;
+        if (Object.keys(nalSeen).length < 12) nalSeen[b.toString(16)] = 1;
+        var ht = (b >> 1) & 63;
+        if ((b & 0x81) === 0 && ht >= 32 && ht <= 34) { r.hevc = true; r.hdr = true; }
+        else if ((b & 0x81) === 0 && ht >= 16 && ht <= 21 && u[o + 1] === 1) { r.hevc = true; r.key = true; }
+        var t = b & 0x1f;
+        if ((b & 0x80) === 0) {
+          if (t === 7 || t === 8) { r.h264 = true; r.hdr = true; }
+          if (t === 5) { r.h264 = true; r.key = true; }
+        }
+        i = o;
       }
-      return false;
+      return r;
     }
     var hooked = [];
     Object.keys(EmssCommon).forEach(function (k) {
@@ -35,19 +46,28 @@
           if (!kinds && r) kinds = (r.constructor && r.constructor.name) + (u ? '[' + u.length + ']' : '');
           if (u && startCode(u)) {
             vids++;
-            var key = isIdr(u);
-            if (key) keys++;
+            var s = scan(u);
+            if (s.hevc) codec = 'hevc'; else if (s.h264 && !codec) codec = 'h264';
+            if (s.hdr && !s.key) hdr = u.slice(0);
+            if (s.key) keys++;
             if (want) {
-              if (key) { want = false; bc.postMessage({ frame: u.slice(0) }); }
-              else if (!forced) { forced = true; throw new Error('fawaz: request IDR'); }
+              if (s.key) {
+                want = false;
+                var out = u;
+                if (!s.hdr && hdr) { out = new Uint8Array(hdr.length + u.length); out.set(hdr, 0); out.set(u, hdr.length); }
+                else out = u.slice(0);
+                bc.postMessage({ frame: out, codec: codec || 'h264' });
+              } else if (!forced) { forced = true; throw new Error('fawaz: request IDR'); }
             }
           }
         } catch (e) { if (e && /fawaz/.test(e.message)) throw e; }
         var now = Date.now();
-        if (now - lastStat > 2000) { lastStat = now; bc.postMessage({ stat: { calls: calls, vids: vids, keys: keys, kinds: kinds, hooked: hooked.join(',') } }); }
+        if (now - lastStat > 2000) {
+          lastStat = now;
+          bc.postMessage({ stat: { calls: calls, vids: vids, keys: keys, kinds: kinds + ' ' + codec + ' nal:' + Object.keys(nalSeen).join(','), hooked: hooked.join(',') } });
+        }
         return r;
       };
     });
-    if (hooked.length) bc.postMessage({ stat: { calls: 0, vids: 0, keys: 0, kinds: 'hooked in ' + (typeof window === 'undefined' ? 'worker' : 'page'), hooked: hooked.join(',') } });
   } catch (e) {}
 })();

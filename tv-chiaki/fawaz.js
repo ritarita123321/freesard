@@ -178,7 +178,7 @@
     fzbc.onmessage = function (e) {
       var d = e.data || {};
       if (d.stat) { hk.calls = d.stat.calls; hk.keys = d.stat.keys; hk.info = 'video=' + d.stat.vids + ' ' + d.stat.kinds; hk.installed = d.stat.hooked; show(); }
-      if (d.frame) window.FawazFrame(d.frame);
+      if (d.frame) window.FawazFrame(d.frame, d.codec);
     };
   } catch (e) { hk.installed = 'no BroadcastChannel'; }
 
@@ -186,18 +186,20 @@
   var decoder = null, ts = 0, busy = false, lastGrab = 0;
   var full = document.createElement('canvas');
   var fctx = full.getContext('2d', { willReadFrequently: true });
+  var curCodec = 'h264';
   function makeDecoder(hw) {
     if (typeof VideoDecoder === 'undefined') { st.decErr = 'no WebCodecs on this TV'; return null; }
     var d = new VideoDecoder({
       output: function (frame) { st.frames++; try { onFrame(frame); } finally { frame.close(); } },
       error: function (e) { st.decErr = String(e && e.message || e); decoder = null; busy = false; }
     });
-    try { d.configure({ codec: 'avc1.640028', optimizeForLatency: true, hardwareAcceleration: hw }); }
+    try { d.configure({ codec: curCodec === 'hevc' ? 'hev1.1.6.L153.B0' : 'avc1.640028', optimizeForLatency: true, hardwareAcceleration: hw }); }
     catch (e) { st.decErr = 'configure ' + hw + ': ' + e.message; return null; }
     return d;
   }
-  window.FawazFrame = function (bytes) {
+  window.FawazFrame = function (bytes, codec) {
     st.grabs++;
+    if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; }
     if (!decoder) decoder = makeDecoder('prefer-software') || makeDecoder('no-preference');
     if (!decoder) { busy = false; show(); return; }
     try {
