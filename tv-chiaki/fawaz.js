@@ -28,7 +28,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ  keys=' + st.grabs + ' frames=' + st.frames + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -203,22 +203,49 @@
         if (!busy && now - lastProc > 900) { lastProc = now; busy = true; try { onFrame(frame); } catch (e) { busy = false; st.note = 'frame ' + e.message; } }
         frame.close();
       },
-      error: function (e) { st.decErr = curCodec + '/' + st.hw + ' ' + (e && e.name) + ': ' + String(e && e.message || e); decTry++; decoder = null; needKey = true; try { fzbc.postMessage('idr'); } catch (x) {} show(); }
+      error: function (e) { st.decErr = curCodec + '/' + st.hw + ' ' + (e && e.name) + ': ' + String(e && e.message || e); decoder = null; needKey = true; try { fzbc.postMessage('idr'); } catch (x) {} show(); }
     });
-    var hw = decTry % 2 === 0 ? 'prefer-software' : 'no-preference';
+    var hw = decTry < 3 ? 'prefer-software' : 'no-preference';
     try { d.configure({ codec: codecStr(curCodec), optimizeForLatency: true, hardwareAcceleration: hw }); st.hw = hw; }
     catch (e) { st.decErr = 'configure ' + curCodec + ' ' + hw + ': ' + e.message; decTry++; return null; }
     return d;
   }
+  var psHdr = null; st.recov = 0;
+  function extractPS(u, codec) {
+    // collect SPS/PPS (h264 7/8, hevc 32/33/34) NALs from an Annex-B buffer
+    var out = [], i = 0, n = u.length, starts = [];
+    while (i + 3 < n) {
+      if (u[i] === 0 && u[i + 1] === 0 && (u[i + 2] === 1 || (u[i + 2] === 0 && u[i + 3] === 1))) {
+        var sc = u[i + 2] === 1 ? 3 : 4; starts.push([i, i + sc]); i += sc;
+      } else i++;
+    }
+    for (var k = 0; k < starts.length; k++) {
+      var b = starts[k][1], e = k + 1 < starts.length ? starts[k + 1][0] : n;
+      var t = codec === 'hevc' ? (u[b] >> 1) & 0x3f : u[b] & 0x1f;
+      var ps = codec === 'hevc' ? (t >= 32 && t <= 34) : (t === 7 || t === 8);
+      if (ps) out.push(u.subarray(starts[k][0], e));
+    }
+    if (!out.length) return null;
+    var len = 0; out.forEach(function (a) { len += a.length; });
+    var r = new Uint8Array(len), o = 0; out.forEach(function (a) { r.set(a, o); o += a.length; });
+    return r;
+  }
   function onPkt(bytes, key, codec) {
-    if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; needKey = true; }
-    if (needKey && !key) return;
+    if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; needKey = true; psHdr = null; }
+    if (key) { var p = extractPS(bytes, curCodec); if (p) psHdr = p; }
+    var asKey = key;
+    if (needKey && !key) {
+      // the PS5 sends only one IDR (intra refresh), so restart on a normal frame with SPS/PPS in front
+      if (!psHdr) return;
+      var m = new Uint8Array(psHdr.length + bytes.length); m.set(psHdr, 0); m.set(bytes, psHdr.length);
+      bytes = m; asKey = true; st.recov++;
+    }
     if (!decoder) { decoder = makeDecoder(); if (!decoder) return; }
-    if (decoder.decodeQueueSize > 20) { qDrop++; return; }
+    if (decoder.decodeQueueSize > 120) { qDrop++; try { decoder.close(); } catch (x) {} decoder = null; needKey = true; return; }
     try {
       ts += 16667;
-      decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data: bytes }));
-      if (key) { needKey = false; st.grabs++; }
+      decoder.decode(new EncodedVideoChunk({ type: asKey ? 'key' : 'delta', timestamp: ts, data: bytes }));
+      if (asKey) { needKey = false; st.grabs++; }
     } catch (e) { st.decErr = 'decode ' + e.message; needKey = true; try { decoder.close(); } catch (x) {} decoder = null; }
   }
   window.FawazFrame = function (bytes, codec) { onPkt(bytes, true, codec); };
