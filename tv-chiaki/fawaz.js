@@ -2,6 +2,13 @@
 (function () {
   'use strict';
   var DBG = true;
+  try {
+    if (localStorage.getItem('fz_codec_set') !== '2') {
+      ['streamCodec', 'streamCodecLocalPS5', 'streamCodecRemotePS5'].forEach(function (k) { localStorage.setItem(k, 'h264'); });
+      localStorage.setItem('streamHdr', '0');
+      localStorage.setItem('fz_codec_set', '2');
+    }
+  } catch (e) {}
   var dbg = document.createElement('div');
   dbg.style.cssText = 'position:fixed;left:24px;top:24px;z-index:99999;background:rgba(20,0,40,.85);color:#fff;' +
     'font:17px/1.3 sans-serif;padding:10px 14px;border-radius:12px;border:2px solid #ff4fa3;max-width:1300px;' +
@@ -21,7 +28,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ  keys=' + st.grabs + ' frames=' + st.frames + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ  keys=' + st.grabs + ' frames=' + st.frames + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -183,7 +190,7 @@
   } catch (e) { hk.installed = 'no BroadcastChannel'; }
 
   // ---------- 1. decode the whole stream (WebCodecs), look at ~1 frame per second ----------
-  var decoder = null, ts = 0, busy = false, lastGrab = 0, curCodec = '', needKey = true, lastProc = 0, qDrop = 0;
+  var decTry = 0, decoder = null, ts = 0, busy = false, lastGrab = 0, curCodec = '', needKey = true, lastProc = 0, qDrop = 0;
   var full = document.createElement('canvas');
   var fctx = full.getContext('2d', { willReadFrequently: true });
   function codecStr(c) { return c === 'hevc' ? 'hev1.1.6.L153.B0' : 'avc1.640028'; }
@@ -196,10 +203,11 @@
         if (!busy && now - lastProc > 900) { lastProc = now; busy = true; try { onFrame(frame); } catch (e) { busy = false; st.note = 'frame ' + e.message; } }
         frame.close();
       },
-      error: function (e) { st.decErr = String(e && e.message || e); decoder = null; needKey = true; try { fzbc.postMessage('idr'); } catch (x) {} show(); }
+      error: function (e) { st.decErr = curCodec + '/' + st.hw + ' ' + (e && e.name) + ': ' + String(e && e.message || e); decTry++; decoder = null; needKey = true; try { fzbc.postMessage('idr'); } catch (x) {} show(); }
     });
-    try { d.configure({ codec: codecStr(curCodec), optimizeForLatency: true }); }
-    catch (e) { st.decErr = 'configure ' + curCodec + ': ' + e.message; return null; }
+    var hw = decTry % 2 === 0 ? 'prefer-software' : 'no-preference';
+    try { d.configure({ codec: codecStr(curCodec), optimizeForLatency: true, hardwareAcceleration: hw }); st.hw = hw; }
+    catch (e) { st.decErr = 'configure ' + curCodec + ' ' + hw + ': ' + e.message; decTry++; return null; }
     return d;
   }
   function onPkt(bytes, key, codec) {
