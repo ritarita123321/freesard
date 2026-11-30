@@ -21,8 +21,10 @@
   document.body.appendChild(dbg);
 
   // ---------- subtitle look & settings (same looks as the old FAWAZ GTA6 TV app) ----------
-  var CFG = { hport: 0, rt: 55, rb: 100, rl: 0, rr: 100, style: 0, pm: 0, size: 46, bottom: 70, bgw: 900, pad: 16, hold: 2, speed: 1, dbg: 0 };
+  var CFG = { hport: 0, rt: 55, rb: 100, rl: 0, rr: 100, style: 0, pm: 0, size: 46, bottom: 70, bgw: 900, pad: 16, hold: 2, speed: 0, dbg: 0, cv: 0 };
   try { var sv0 = JSON.parse(localStorage.getItem('fz_cfg') || '{}'); for (var k0 in sv0) if (k0 in CFG) CFG[k0] = sv0[k0]; } catch (e) {}
+  if (CFG.cv !== 3) { CFG.speed = 0; CFG.cv = 3; }
+  CFG.pm = 0; // translation always above the English text
   function saveCfg() { try { localStorage.setItem('fz_cfg', JSON.stringify(CFG)); } catch (e) {} }
   var STYLE_NAMES = ['Glass غامق', 'Glass فاتح', 'عادي (أسود)', 'بلا خلفية', 'أسود شفاف', 'زهر GTA', 'نيون', 'أبيض', 'شريط عريض', 'غروب Vice City'];
   var PM_NAMES = ['فوق النص الإنكليزي', 'تحت النص الإنكليزي', 'مكان النص (يغطّيه)', 'ثابت تحت الشاشة'];
@@ -84,7 +86,6 @@
     { n: '📐 منطقة القراءة: من الشمال', g: function () { return CFG.rl + '%'; }, c: function (d) { CFG.rl = Math.max(0, Math.min(CFG.rr - 10, CFG.rl + d * 5)); } },
     { n: '📐 منطقة القراءة: لليمين', g: function () { return CFG.rr + '%'; }, c: function (d) { CFG.rr = Math.max(CFG.rl + 10, Math.min(100, CFG.rr + d * 5)); } },
     { n: 'الشكل', g: function () { return (CFG.style + 1) + '. ' + STYLE_NAMES[CFG.style]; }, c: function (d) { CFG.style = (CFG.style + d + 10) % 10; } },
-    { n: 'مكان الترجمة', g: function () { return PM_NAMES[CFG.pm]; }, c: function (d) { CFG.pm = (CFG.pm + d + 4) % 4; } },
     { n: 'حجم الخط', g: function () { return CFG.size; }, c: function (d) { CFG.size = Math.max(28, Math.min(80, CFG.size + d * 4)); } },
     { n: 'المكان من تحت (ثابت)', g: function () { return CFG.bottom; }, c: function (d) { CFG.bottom = Math.max(0, Math.min(900, CFG.bottom + d * 20)); } },
     { n: 'عرض الخلفية', g: function () { return CFG.bgw; }, c: function (d) { CFG.bgw = Math.max(0, Math.min(1800, CFG.bgw + d * 100)); } },
@@ -114,7 +115,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.4.7 ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.4.8 ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -336,7 +337,7 @@
     return r;
   }
   var lastAsk = 0;
-  function askIdr() { var n = Date.now(); if (n - lastAsk < 1000) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
+  function askIdr() { var n = Date.now(); if (n - lastAsk < 4000) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
   var lastPktAt = 0;
   function onPkt(bytes, key, codec) {
     lastPktAt = Date.now();
@@ -367,7 +368,7 @@
     fctx.drawImage(frame, 0, 0, W, H);
     var x0 = Math.floor(W * CFG.rl / 100), sw = Math.max(16, Math.floor(W * (CFG.rr - CFG.rl) / 100));
     var y0 = Math.floor(H * CFG.rt / 100), sh = Math.max(16, Math.floor(H * (CFG.rb - CFG.rt) / 100));
-    var sc = Math.min(1.6, 1920 / W);
+    var sc = Math.min(1.3, 1600 / W);
     strip.width = Math.round(sw * sc); strip.height = Math.round(sh * sc);
     sctx.drawImage(full, x0, y0, sw, sh, 0, 0, strip.width, strip.height);
     var SW = strip.width, SH = strip.height;
