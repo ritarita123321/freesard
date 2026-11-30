@@ -114,7 +114,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.4.7 ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -337,7 +337,9 @@
   }
   var lastAsk = 0;
   function askIdr() { var n = Date.now(); if (n - lastAsk < 1000) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
+  var lastPktAt = 0;
   function onPkt(bytes, key, codec) {
+    lastPktAt = Date.now();
     if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; needKey = true; psHdr = null; }
     if (key) { var p = extractPS(bytes, curCodec); if (p) psHdr = p; }
     var asKey = key;
@@ -413,7 +415,7 @@
         tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,!?'-:;\"$%()&"
       });
     }).then(function () { workerReady = true; st.note = 'OCR ready'; show(); })
-      .catch(function (e) { st.note = 'OCR init failed: ' + (e && e.message || e); show(); });
+      .catch(function (e) { st.ocrErr = String(e && e.message || e); initOcr.started = false; show(); });
   }
   function clean(t) {
     return t.replace(/[|_~`<>{}\[\]\\\/=+*#@^]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -487,13 +489,13 @@
     if (sub.style.display !== 'none' && Date.now() - st.lastText > 700 + CFG.hold * 1000 && !setOpen) { sub.style.display = 'none'; lastNorm = ''; }
   }
 
+  setTimeout(function tryInit() { if (typeof Tesseract === 'undefined') return setTimeout(tryInit, 1000); if (!initOcr.started) { initOcr.started = true; initOcr(); } }, 500);
   // ---------- 5. loop ----------
   setInterval(function () {
     var v = document.getElementById('stream-video');
-    var streaming = v && v.videoWidth > 0 && !v.paused;
+    var streaming = (Date.now() - lastPktAt < 4000) || (v && v.videoWidth > 0 && !v.paused); // packets keep coming even when the TV player is starved in HDMI mode
     if (!streaming) { if (!setOpen) { sub.style.display = 'none'; sideL.el.style.display = 'none'; sideR.el.style.display = 'none'; } hdmiStop(); return; }
     if (hdmiMode) { hdmiStart(); v.muted = true; } else { v.muted = false; }
-    if (!worker && typeof Tesseract !== 'undefined' && !initOcr.started) { initOcr.started = true; initOcr(); }
     if (busy && Date.now() - lastProc > 6000) busy = false;
   }, 150);
 
