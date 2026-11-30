@@ -235,16 +235,13 @@
     var r = new Uint8Array(len), o = 0; out.forEach(function (a) { r.set(a, o); o += a.length; });
     return r;
   }
+  var lastAsk = 0;
+  function askIdr() { var n = Date.now(); if (n - lastAsk < 1000) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
   function onPkt(bytes, key, codec) {
     if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; needKey = true; psHdr = null; }
     if (key) { var p = extractPS(bytes, curCodec); if (p) psHdr = p; }
     var asKey = key;
-    if (needKey && !key) {
-      // the PS5 sends only one IDR (intra refresh), so restart on a normal frame with SPS/PPS in front
-      if (!psHdr) return;
-      var m = new Uint8Array(psHdr.length + bytes.length); m.set(psHdr, 0); m.set(bytes, psHdr.length);
-      bytes = m; asKey = true; st.recov++;
-    }
+    if (needKey && !key) { askIdr(); return; }
     if (!decoder) { decoder = makeDecoder(); if (!decoder) return; }
     if (decoder.decodeQueueSize > 120) { qDrop++; try { decoder.close(); } catch (x) {} decoder = null; needKey = true; return; }
     try {
