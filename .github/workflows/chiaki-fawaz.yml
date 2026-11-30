@@ -1,0 +1,46 @@
+name: Build FAWAZ Play (Chiaki test)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/chiaki-fawaz.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get Chiaki-Tizen
+        run: |
+          curl -sSL -o chiaki.wgt https://github.com/trent407/chiaki-tizen/releases/download/v0.2.0/chiaki-tizen-v0.2.0-unsigned.wgt
+          mkdir app && cd app && unzip -q ../chiaki.wgt && ls
+      - name: Add FAWAZ
+        run: |
+          cd app
+          rm -f author-signature.xml signature*.xml
+          mkdir -p js
+          echo 'LyogRkFXQVogUGxheSAtIHRlc3QgMTogY2FuIHRoZSBhcHAgcmVhZCB0aGUgZ2FtZSBwaWN0dXJlPyAqLwooZnVuY3Rpb24gKCkgewogIHZhciBib3ggPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTsKICBib3guaWQgPSAnZmF3YXotdGVzdCc7CiAgYm94LnN0eWxlLmNzc1RleHQgPSAncG9zaXRpb246Zml4ZWQ7bGVmdDozMHB4O3RvcDozMHB4O3otaW5kZXg6OTk5OTk7YmFja2dyb3VuZDpyZ2JhKDIwLDAsNDAsLjg1KTtjb2xvcjojZmZmOycgKwogICAgJ2ZvbnQ6MjZweC8xLjQgc2Fucy1zZXJpZjtwYWRkaW5nOjE0cHggMjBweDtib3JkZXItcmFkaXVzOjE0cHg7Ym9yZGVyOjNweCBzb2xpZCAjZmY0ZmEzO21heC13aWR0aDo5MDBweDtkaXJlY3Rpb246bHRyJzsKICBib3gudGV4dENvbnRlbnQgPSAnRkFXQVogdGVzdDogd2FpdGluZyBmb3IgZ2FtZS4uLic7CiAgZG9jdW1lbnQuYm9keS5hcHBlbmRDaGlsZChib3gpOwoKICB2YXIgYzIgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdjYW52YXMnKTsgYzIud2lkdGggPSAxNjA7IGMyLmhlaWdodCA9IDkwOwogIHZhciBjdHggPSBjMi5nZXRDb250ZXh0KCcyZCcsIHsgd2lsbFJlYWRGcmVxdWVudGx5OiB0cnVlIH0pOwogIHZhciBjZyA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2NhbnZhcycpOyBjZy53aWR0aCA9IDE2MDsgY2cuaGVpZ2h0ID0gOTA7CiAgdmFyIGdsID0gbnVsbCwgdGV4ID0gbnVsbCwgZmIgPSBudWxsOwogIHRyeSB7CiAgICBnbCA9IGNnLmdldENvbnRleHQoJ3dlYmdsJywgeyBwcmVzZXJ2ZURyYXdpbmdCdWZmZXI6IHRydWUgfSk7CiAgICB0ZXggPSBnbC5jcmVhdGVUZXh0dXJlKCk7CiAgICBnbC5iaW5kVGV4dHVyZShnbC5URVhUVVJFXzJELCB0ZXgpOwogICAgZ2wudGV4UGFyYW1ldGVyaShnbC5URVhUVVJFXzJELCBnbC5URVhUVVJFX01JTl9GSUxURVIsIGdsLkxJTkVBUik7CiAgICBnbC50ZXhQYXJhbWV0ZXJpKGdsLlRFWFRVUkVfMkQsIGdsLlRFWFRVUkVfV1JBUF9TLCBnbC5DTEFNUF9UT19FREdFKTsKICAgIGdsLnRleFBhcmFtZXRlcmkoZ2wuVEVYVFVSRV8yRCwgZ2wuVEVYVFVSRV9XUkFQX1QsIGdsLkNMQU1QX1RPX0VER0UpOwogICAgZmIgPSBnbC5jcmVhdGVGcmFtZWJ1ZmZlcigpOwogIH0gY2F0Y2ggKGUpIHsgZ2wgPSBudWxsOyB9CgogIGZ1bmN0aW9uIHN0YXRzKGQpIHsKICAgIHZhciBuID0gMCwgc3VtID0gMCwgc3EgPSAwOwogICAgZm9yICh2YXIgaSA9IDA7IGkgPCBkLmxlbmd0aDsgaSArPSAxNikgewogICAgICB2YXIgdiA9IChkW2ldICsgZFtpICsgMV0gKyBkW2kgKyAyXSkgLyAzOyBzdW0gKz0gdjsgc3EgKz0gdiAqIHY7IG4rKzsKICAgIH0KICAgIHZhciBhdmcgPSBzdW0gLyBuLCB2ciA9IHNxIC8gbiAtIGF2ZyAqIGF2ZzsKICAgIHJldHVybiAnYXZnPScgKyBhdmcudG9GaXhlZCgwKSArICcgdmFyPScgKyB2ci50b0ZpeGVkKDApICsgKHZyID4gMzAgPyAnIOKchScgOiAnIOKsmycpOwogIH0KCiAgdmFyIG9rQ291bnQgPSAwOwogIHNldEludGVydmFsKGZ1bmN0aW9uICgpIHsKICAgIHZhciB2ID0gZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3N0cmVhbS12aWRlbycpOwogICAgaWYgKCF2KSB7IGJveC50ZXh0Q29udGVudCA9ICdGQVdBWiB0ZXN0OiBubyB2aWRlbyBlbGVtZW50JzsgcmV0dXJuOyB9CiAgICB2YXIgbGluZXMgPSBbJ0ZBV0FaIHRlc3QnLCAndmlkZW8gJyArIHYudmlkZW9XaWR0aCArICd4JyArIHYudmlkZW9IZWlnaHQgKyAnIHJlYWR5PScgKyB2LnJlYWR5U3RhdGUgKwogICAgICAnIHQ9JyArICh2LmN1cnJlbnRUaW1lIHx8IDApLnRvRml4ZWQoMSkgKyAnIHBhdXNlZD0nICsgdi5wYXVzZWRdOwogICAgdHJ5IHsKICAgICAgY3R4LmRyYXdJbWFnZSh2LCAwLCAwLCAxNjAsIDkwKTsKICAgICAgdmFyIHMxID0gc3RhdHMoY3R4LmdldEltYWdlRGF0YSgwLCAwLCAxNjAsIDkwKS5kYXRhKTsKICAgICAgbGluZXMucHVzaCgnMkQ6ICcgKyBzMSk7CiAgICAgIGlmIChzMS5pbmRleE9mKCfinIUnKSA+IDApIG9rQ291bnQrKzsKICAgIH0gY2F0Y2ggKGUpIHsgbGluZXMucHVzaCgnMkQgZXJyb3I6ICcgKyBlLm1lc3NhZ2UpOyB9CiAgICBpZiAoZ2wpIHsKICAgICAgdHJ5IHsKICAgICAgICBnbC5iaW5kVGV4dHVyZShnbC5URVhUVVJFXzJELCB0ZXgpOwogICAgICAgIGdsLnRleEltYWdlMkQoZ2wuVEVYVFVSRV8yRCwgMCwgZ2wuUkdCQSwgZ2wuUkdCQSwgZ2wuVU5TSUdORURfQllURSwgdik7CiAgICAgICAgZ2wuYmluZEZyYW1lYnVmZmVyKGdsLkZSQU1FQlVGRkVSLCBmYik7CiAgICAgICAgZ2wuZnJhbWVidWZmZXJUZXh0dXJlMkQoZ2wuRlJBTUVCVUZGRVIsIGdsLkNPTE9SX0FUVEFDSE1FTlQwLCBnbC5URVhUVVJFXzJELCB0ZXgsIDApOwogICAgICAgIHZhciB3ID0gTWF0aC5tYXgoMSwgdi52aWRlb1dpZHRoKSwgaCA9IE1hdGgubWF4KDEsIHYudmlkZW9IZWlnaHQpOwogICAgICAgIHZhciBweCA9IG5ldyBVaW50OEFycmF5KDY0ICogMzYgKiA0KTsKICAgICAgICBnbC5yZWFkUGl4ZWxzKE1hdGguZmxvb3IodyAvIDIpIC0gMzIsIE1hdGguZmxvb3IoaCAvIDIpIC0gMTgsIDY0LCAzNiwgZ2wuUkdCQSwgZ2wuVU5TSUdORURfQllURSwgcHgpOwogICAgICAgIGxpbmVzLnB1c2goJ0dMOiAnICsgc3RhdHMocHgpICsgJyBlcnI9JyArIGdsLmdldEVycm9yKCkpOwogICAgICB9IGNhdGNoIChlKSB7IGxpbmVzLnB1c2goJ0dMIGVycm9yOiAnICsgZS5tZXNzYWdlKTsgfQogICAgfSBlbHNlIGxpbmVzLnB1c2goJ0dMOiBubyB3ZWJnbCcpOwogICAgbGluZXMucHVzaChva0NvdW50ID4gMyA/ICdSRVNVTFQ6IENBTiBTRUUgVEhFIEdBTUUg8J+RjScgOiAnUkVTVUxUOiBub3QgeWV0IC8gYmxhY2snKTsKICAgIGJveC50ZXh0Q29udGVudCA9IGxpbmVzLmpvaW4oJ1xuJyk7CiAgICBib3guc3R5bGUud2hpdGVTcGFjZSA9ICdwcmUnOwogIH0sIDEwMDApOwp9KSgpOwo=' | base64 -d > js/fawaz.js
+          python3 - <<'PY'
+          import re
+          p='index.html'; s=open(p,encoding='utf-8').read()
+          s=s.replace('</body>','<script src="js/fawaz.js"></script>\n</body>',1)
+          open(p,'w',encoding='utf-8').write(s)
+          p='config.xml'; s=open(p,encoding='utf-8').read()
+          s=s.replace('id="http://chiaki-tizen.example/chiaki-tizen"','id="http://fawaz.example/fawaz-play"')
+          s=s.replace('id="ChIaKiTiZ0.ChiakiTizen" package="ChIaKiTiZ0"','id="FaWaZPlaY0.FawazPlay" package="FaWaZPlaY0"')
+          s=s.replace('<name>Chiaki for Tizen</name>','<name>FAWAZ Play</name>')
+          s=s.replace('<tizen:profile','<access origin="*" subdomains="true"/>\n    <tizen:profile',1)
+          open(p,'w',encoding='utf-8').write(s)
+          PY
+          grep -n "FaWaZ\|FAWAZ\|fawaz" config.xml index.html
+          zip -q -r -X ../fawaz-play.wgt .
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fawaz-play
+          name: FAWAZ Play (test)
+          files: fawaz-play.wgt
+          make_latest: false
+          overwrite_files: true
