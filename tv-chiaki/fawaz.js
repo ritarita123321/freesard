@@ -70,6 +70,7 @@
   // ---------- settings panel: GREEN key opens it, arrows change, OK/Back closes ----------
   var setp = document.createElement('div'); setp.id = 'fzset'; document.body.appendChild(setp);
   var ITEMS = [
+    { n: 'الصورة', g: function () { return hdmiMode ? 'HDMI (دقة كاملة)' : 'ريموت بلاي'; }, c: function () { toggleHdmi(); } },
     { n: 'الشكل', g: function () { return (CFG.style + 1) + '. ' + STYLE_NAMES[CFG.style]; }, c: function (d) { CFG.style = (CFG.style + d + 10) % 10; } },
     { n: 'مكان الترجمة', g: function () { return PM_NAMES[CFG.pm]; }, c: function (d) { CFG.pm = (CFG.pm + d + 4) % 4; } },
     { n: 'حجم الخط', g: function () { return CFG.size; }, c: function (d) { CFG.size = Math.max(28, Math.min(80, CFG.size + d * 4)); } },
@@ -84,7 +85,7 @@
   function drawSet() {
     var h = '<div class="t">⚙️ إعدادات الترجمة</div>';
     ITEMS.forEach(function (it, i) { h += '<div class="r' + (i === selI ? ' on' : '') + '">' + it.n + '<span class="v">' + it.g() + '</span></div>'; });
-    h += '<small>⬆️⬇️ اختار · ⬅️➡️ غيّر · OK أو الأخضر سكّر</small>';
+    h += '<small>⬆️⬇️ اختار · ⬅️➡️ غيّر · OK أو ⏯ أو رجوع للتسكير</small>';
     setp.innerHTML = h;
   }
   function preview() { setSubText('هيك بتطلع الترجمة عالشاشة'); sub.style.display = 'block'; placeSub(CFG.pm === 1 ? 0.78 : 0.86, 0.92); }
@@ -144,10 +145,17 @@
     try { tizen.tvwindow.hide(function () {}, function () {}, 'MAIN'); } catch (e) {}
   }
   applyLook();
+  function toggleHdmi() {
+    hdmiMode = !hdmiMode;
+    try { localStorage.setItem('fz_hdmi2', hdmiMode ? '1' : '0'); } catch (x) {}
+    if (!hdmiMode) hdmiStop();
+    st.note = hdmiMode ? 'HDMI mode ON' : 'Stream mode'; show();
+  }
+  ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'ChannelUp', 'ChannelDown'].forEach(function (k) { try { tizen.tvinputdevice.registerKey(k); } catch (e) {} });
   ['ColorF0Red', 'ColorF1Green', 'ColorF2Yellow', 'ColorF3Blue'].forEach(function (k) { try { tizen.tvinputdevice.registerKey(k); } catch (e) {} });
   document.addEventListener('keydown', function (e) {
     var kc = e.keyCode;
-    if (kc === 404) { openSet(!setOpen); e.preventDefault(); e.stopImmediatePropagation(); return; } // GREEN: settings
+    if (kc === 404 || kc === 10252 || kc === 415 || kc === 19 || kc === 427 || kc === 428) { openSet(!setOpen); e.preventDefault(); e.stopImmediatePropagation(); return; } // GREEN: settings
     if (kc === 405) { CFG.dbg = CFG.dbg ? 0 : 1; saveCfg(); applyLook(); e.preventDefault(); e.stopImmediatePropagation(); return; } // YELLOW: pink box
     if (kc === 406) { CFG.style = (CFG.style + 1) % 10; saveCfg(); applyLook(); setSubText((CFG.style + 1) + '. ' + STYLE_NAMES[CFG.style]); sub.style.display = 'block'; placeSub(null); st.lastText = Date.now(); e.preventDefault(); e.stopImmediatePropagation(); return; } // BLUE: next look
     if (setOpen) {
@@ -158,12 +166,7 @@
       else return;
       saveCfg(); drawSet(); preview(); e.preventDefault(); e.stopImmediatePropagation(); return;
     }
-    if (kc === 403) { // RED: switch HDMI picture <-> stream picture
-      hdmiMode = !hdmiMode;
-      try { localStorage.setItem('fz_hdmi2', hdmiMode ? '1' : '0'); } catch (x) {}
-      if (!hdmiMode) hdmiStop();
-      st.note = hdmiMode ? 'HDMI mode ON (red key)' : 'Stream mode (red key)'; show();
-    }
+    if (kc === 403) toggleHdmi();
   }, true);
 
 
