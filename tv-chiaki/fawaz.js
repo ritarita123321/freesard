@@ -36,8 +36,8 @@
 
 
   // ---------- 0. HDMI mode: show the PS5 straight from HDMI, Chiaki only reads ----------
-  var hdmiMode = false;
-  try { var sv = localStorage.getItem('fz_hdmi'); if (sv !== null) hdmiMode = sv === '1'; } catch (e) {}
+  var hdmiMode = true;
+  try { var sv = localStorage.getItem('fz_hdmi2'); if (sv !== null) hdmiMode = sv === '1'; } catch (e) {}
   var css = document.createElement('style');
   css.textContent = 'body.fz-hdmi,body.fz-hdmi #screen-stream,body.fz-hdmi .screen{background:transparent!important}' +
     'body.fz-hdmi #stream-video{opacity:0!important}html{background:transparent!important}';
@@ -51,6 +51,10 @@
     if (hdmiOn || !window.tizen || !tizen.tvwindow) return;
     hdmiOn = true;
     document.body.classList.add('fz-hdmi');
+    try { fzbc.postMessage('hdmi1'); } catch (e) {}
+    setTimeout(function () { if (hdmiOn) hdmiShowNow(); }, 1500);
+  }
+  function hdmiShowNow() {
     try {
       tvwShow(function () {
         var cur = null; try { cur = tizen.tvwindow.getSource(); } catch (e) {}
@@ -71,13 +75,14 @@
     if (!hdmiOn) return;
     hdmiOn = false;
     document.body.classList.remove('fz-hdmi');
+    try { fzbc.postMessage('hdmi0'); } catch (e) {}
     try { tizen.tvwindow.hide(function () {}, function () {}, 'MAIN'); } catch (e) {}
   }
   try { tizen.tvinputdevice.registerKey('ColorF0Red'); } catch (e) {}
   document.addEventListener('keydown', function (e) {
     if (e.keyCode === 403) { // RED: switch HDMI picture <-> stream picture
       hdmiMode = !hdmiMode;
-      try { localStorage.setItem('fz_hdmi', hdmiMode ? '1' : '0'); } catch (x) {}
+      try { localStorage.setItem('fz_hdmi2', hdmiMode ? '1' : '0'); } catch (x) {}
       if (!hdmiMode) hdmiStop();
       st.note = hdmiMode ? 'HDMI mode ON (red key)' : 'Stream mode (red key)'; show();
     }

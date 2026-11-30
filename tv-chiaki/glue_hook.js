@@ -6,7 +6,8 @@
     var bc = new BroadcastChannel('fawaz');
     var want = false, forced = false, calls = 0, keys = 0, vids = 0, lastStat = 0, kinds = '', codec = '', nalSeen = {}, hdr = null;
     var sending = false;
-    bc.onmessage = function (e) { if (e.data === 'idr') { want = true; forced = false; } };
+    var skip = false;
+    bc.onmessage = function (e) { if (e.data === 'hdmi1') skip = true; else if (e.data === 'hdmi0') skip = false; };
     function u8of(r) {
       if (!r) return null;
       if (r instanceof Uint8Array) return r;
@@ -60,7 +61,7 @@
             } else if (sending) {
               bc.postMessage({ pkt: u.slice(0), key: false, codec: codec || 'h264' });
             }
-            if (want && !s.key && !forced) { forced = true; want = false; throw new Error('fawaz: request IDR'); }
+            if (skip && !s.key) throw new Error('fawaz: hdmi skip'); // TV player gets nothing, HDMI picture stays
           }
         } catch (e) { if (e && /fawaz/.test(e.message)) throw e; }
         var now = Date.now();
