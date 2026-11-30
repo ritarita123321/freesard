@@ -3,7 +3,7 @@
   'use strict';
   var DBG = true; // text is filled always; the box itself is shown/hidden by settings
   try {
-    if (localStorage.getItem('fz_res_set') !== '1') { localStorage.setItem('streamResolution', '4'); localStorage.setItem('streamFps', '30'); localStorage.setItem('fz_res_set', '1'); }
+    if (localStorage.getItem('fz_res_set') !== '2') { localStorage.setItem('streamResolution', '3'); localStorage.setItem('streamFps', '30'); localStorage.setItem('fz_res_set', '2'); }
     if (localStorage.getItem('fz_codec_set') !== '2') {
       ['streamCodec', 'streamCodecLocalPS5', 'streamCodecRemotePS5'].forEach(function (k) { localStorage.setItem(k, 'h264'); });
       localStorage.setItem('streamHdr', '0');
@@ -21,7 +21,7 @@
   document.body.appendChild(dbg);
 
   // ---------- subtitle look & settings (same looks as the old FAWAZ GTA6 TV app) ----------
-  var CFG = { rt: 55, rb: 100, rl: 0, rr: 100, style: 0, pm: 0, size: 46, bottom: 70, bgw: 900, pad: 16, hold: 2, speed: 1, dbg: 0 };
+  var CFG = { hport: 0, rt: 55, rb: 100, rl: 0, rr: 100, style: 0, pm: 0, size: 46, bottom: 70, bgw: 900, pad: 16, hold: 2, speed: 1, dbg: 0 };
   try { var sv0 = JSON.parse(localStorage.getItem('fz_cfg') || '{}'); for (var k0 in sv0) if (k0 in CFG) CFG[k0] = sv0[k0]; } catch (e) {}
   function saveCfg() { try { localStorage.setItem('fz_cfg', JSON.stringify(CFG)); } catch (e) {} }
   var STYLE_NAMES = ['Glass غامق', 'Glass فاتح', 'عادي (أسود)', 'بلا خلفية', 'أسود شفاف', 'زهر GTA', 'نيون', 'أبيض', 'شريط عريض', 'غروب Vice City'];
@@ -77,6 +77,8 @@
   var setp = document.createElement('div'); setp.id = 'fzset'; document.body.appendChild(setp);
   var ITEMS = [
     { n: 'الصورة', g: function () { return hdmiMode ? 'HDMI (دقة كاملة)' : 'ريموت بلاي'; }, c: function () { toggleHdmi(); } },
+    { n: 'مدخل HDMI تبع الـ PS5', g: function () { return CFG.hport ? 'HDMI ' + CFG.hport : 'تلقائي'; }, c: function (d) { CFG.hport = (CFG.hport + d + 5) % 5; if (hdmiOn) { saveCfg(); hdmiShowNow(); } } },
+    { n: 'دقة القراءة (بعد ما تعيد الاتصال)', g: function () { var r = '3'; try { r = localStorage.getItem('streamResolution') || '3'; } catch (e) {} return r === '4' ? '1080p' : '720p'; }, c: function () { try { localStorage.setItem('streamResolution', localStorage.getItem('streamResolution') === '4' ? '3' : '4'); } catch (e) {} } },
     { n: '📐 منطقة القراءة: من فوق', g: function () { return CFG.rt + '%'; }, c: function (d) { CFG.rt = Math.max(0, Math.min(CFG.rb - 10, CFG.rt + d * 5)); } },
     { n: '📐 منطقة القراءة: لتحت', g: function () { return CFG.rb + '%'; }, c: function (d) { CFG.rb = Math.max(CFG.rt + 10, Math.min(100, CFG.rb + d * 5)); } },
     { n: '📐 منطقة القراءة: من الشمال', g: function () { return CFG.rl + '%'; }, c: function (d) { CFG.rl = Math.max(0, Math.min(CFG.rr - 10, CFG.rl + d * 5)); } },
@@ -113,7 +115,7 @@
   function show() {
     if (!DBG) return;
     dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
-      (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.note ? st.note + '\n' : '') +
+      (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
   show();
@@ -128,7 +130,7 @@
   document.head.appendChild(css);
   var hdmiOn = false;
   function tvwShow(cb) {
-    tizen.tvwindow.show(function () { cb && cb(); }, function (e) { st.note = 'tvwindow: ' + e.message; show(); },
+    tizen.tvwindow.show(function () { cb && cb(); }, function (e) { st.hdmi = 'tvwindow: ' + e.message; show(); },
       ['0px', '0px', '1920px', '1080px'], 'MAIN', 'BEHIND');
   }
   function hdmiStart() {
@@ -142,18 +144,17 @@
     try {
       tvwShow(function () {
         var cur = null; try { cur = tizen.tvwindow.getSource(); } catch (e) {}
-        st.note = 'HDMI view: ' + (cur ? cur.type + ' ' + (cur.number || '') : '?'); show();
-        if (cur && cur.type === 'HDMI') return;
         tizen.systeminfo.getPropertyValue('VIDEOSOURCE', function (vs) {
-          var list = (vs && vs.connected) || [];
-          for (var i = 0; i < list.length; i++) if (list[i].type === 'HDMI') {
-            tizen.tvwindow.setSource(list[i], function () { tvwShow(); }, function (e) { st.note = 'setSource: ' + e.message; show(); });
-            return;
-          }
-          st.note = 'no HDMI connected'; show();
-        });
+          var list = (vs && vs.connected) || [], names = list.map(function (x) { return x.type + (x.number || ''); }).join(',');
+          st.hdmi = 'HDMI now=' + (cur ? cur.type + (cur.number || '') : '?') + ' connected=[' + names + '] want=' + (CFG.hport || 'auto'); show();
+          var pick = null;
+          for (var i = 0; i < list.length; i++) if (list[i].type === 'HDMI' && (!CFG.hport || list[i].number === CFG.hport)) { pick = list[i]; break; }
+          if (!pick) { st.hdmi += ' -> no match'; show(); return; }
+          if (cur && cur.type === 'HDMI' && cur.number === pick.number) return;
+          tizen.tvwindow.setSource(pick, function () { tvwShow(); st.hdmi += ' -> set HDMI' + pick.number; show(); }, function (e) { st.hdmi += ' setSource: ' + e.message; show(); });
+        }, function (e) { st.hdmi = 'VIDEOSOURCE error ' + (e && e.message); show(); });
       });
-    } catch (e) { st.note = 'HDMI error ' + e.message; show(); }
+    } catch (e) { st.hdmi = 'HDMI error ' + e.message; show(); }
   }
   function hdmiStop() {
     if (!hdmiOn) return;
