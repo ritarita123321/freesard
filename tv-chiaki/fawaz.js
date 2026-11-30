@@ -21,7 +21,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ  grabs=' + st.grabs + ' frames=' + st.frames + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ  keys=' + st.grabs + ' frames=' + st.frames + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -178,37 +178,45 @@
     fzbc.onmessage = function (e) {
       var d = e.data || {};
       if (d.stat) { hk.calls = d.stat.calls; hk.keys = d.stat.keys; hk.info = 'video=' + d.stat.vids + ' ' + d.stat.kinds; hk.installed = d.stat.hooked; show(); }
-      if (d.frame) window.FawazFrame(d.frame, d.codec);
+      if (d.pkt) onPkt(d.pkt, d.key, d.codec);
     };
   } catch (e) { hk.installed = 'no BroadcastChannel'; }
 
-  // ---------- 1. decode grabbed key frames ----------
-  var decoder = null, ts = 0, busy = false, lastGrab = 0;
+  // ---------- 1. decode the whole stream (WebCodecs), look at ~1 frame per second ----------
+  var decoder = null, ts = 0, busy = false, lastGrab = 0, curCodec = '', needKey = true, lastProc = 0, qDrop = 0;
   var full = document.createElement('canvas');
   var fctx = full.getContext('2d', { willReadFrequently: true });
-  var curCodec = 'h264';
-  function makeDecoder(hw) {
+  function codecStr(c) { return c === 'hevc' ? 'hev1.1.6.L153.B0' : 'avc1.640028'; }
+  function makeDecoder() {
     if (typeof VideoDecoder === 'undefined') { st.decErr = 'no WebCodecs on this TV'; return null; }
     var d = new VideoDecoder({
-      output: function (frame) { st.frames++; try { onFrame(frame); } finally { frame.close(); } },
-      error: function (e) { st.decErr = String(e && e.message || e); decoder = null; busy = false; }
+      output: function (frame) {
+        st.frames++;
+        var now = Date.now();
+        if (!busy && now - lastProc > 900) { lastProc = now; busy = true; try { onFrame(frame); } catch (e) { busy = false; st.note = 'frame ' + e.message; } }
+        frame.close();
+      },
+      error: function (e) { st.decErr = String(e && e.message || e); decoder = null; needKey = true; try { fzbc.postMessage('idr'); } catch (x) {} show(); }
     });
-    try { d.configure({ codec: curCodec === 'hevc' ? 'hev1.1.6.L153.B0' : 'avc1.640028', optimizeForLatency: true, hardwareAcceleration: hw }); }
-    catch (e) { st.decErr = 'configure ' + hw + ': ' + e.message; return null; }
+    try { d.configure({ codec: codecStr(curCodec), optimizeForLatency: true }); }
+    catch (e) { st.decErr = 'configure ' + curCodec + ': ' + e.message; return null; }
     return d;
   }
-  window.FawazFrame = function (bytes, codec) {
-    st.grabs++;
-    if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; }
-    if (!decoder) decoder = makeDecoder('prefer-software') || makeDecoder('no-preference');
-    if (!decoder) { busy = false; show(); return; }
+  function onPkt(bytes, key, codec) {
+    if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; needKey = true; }
+    if (needKey && !key) return;
+    if (!decoder) { decoder = makeDecoder(); if (!decoder) return; }
+    if (decoder.decodeQueueSize > 20) { qDrop++; return; }
     try {
-      ts += 33333;
-      decoder.decode(new EncodedVideoChunk({ type: 'key', timestamp: ts, data: bytes }));
-      decoder.flush().catch(function (e) { st.decErr = 'flush ' + e; busy = false; });
-    } catch (e) { st.decErr = 'decode ' + e.message; busy = false; decoder = null; }
-    show();
-  };
+      ts += 16667;
+      decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data: bytes }));
+      if (key) { needKey = false; st.grabs++; }
+    } catch (e) { st.decErr = 'decode ' + e.message; needKey = true; try { decoder.close(); } catch (x) {} decoder = null; }
+  }
+  window.FawazFrame = function (bytes, codec) { onPkt(bytes, true, codec); };
+  if (typeof VideoDecoder !== 'undefined' && VideoDecoder.isConfigSupported) {
+    VideoDecoder.isConfigSupported({ codec: 'hev1.1.6.L153.B0' }).then(function (r) { st.hevcOk = r.supported; show(); }).catch(function () {});
+  }
 
   // ---------- 2. bottom strip -> binarize ----------
   var TOP = 0.55;
@@ -328,13 +336,7 @@
     if (!streaming) { sub.style.display = 'none'; hdmiStop(); return; }
     if (hdmiMode) { hdmiStart(); v.muted = true; } else { v.muted = false; }
     if (!worker && typeof Tesseract !== 'undefined' && !initOcr.started) { initOcr.started = true; initOcr(); }
-    var now = Date.now();
-    if (busy && now - lastGrab > 4000) { busy = false; window.FawazWantKey = false; } // watchdog
-    if (busy || now - lastGrab < 900) return;
-    busy = true; lastGrab = now;
-    if (typeof Module !== 'undefined' && Module._ct_fawaz_grab) {
-      try { Module._ct_fawaz_grab(); } catch (e) { busy = false; }
-    } else { window.FawazWantKey = true; try { fzbc && fzbc.postMessage('want'); } catch (e) {} }
+    if (busy && Date.now() - lastProc > 6000) busy = false;
   }, 150);
 
   // Blue key could toggle debug later; keep visible for the test build.

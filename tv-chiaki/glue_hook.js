@@ -5,7 +5,8 @@
     if (typeof EmssCommon === 'undefined' || typeof BroadcastChannel === 'undefined') return;
     var bc = new BroadcastChannel('fawaz');
     var want = false, forced = false, calls = 0, keys = 0, vids = 0, lastStat = 0, kinds = '', codec = '', nalSeen = {}, hdr = null;
-    bc.onmessage = function (e) { if (e.data === 'want') { want = true; forced = false; } };
+    var sending = false;
+    bc.onmessage = function (e) { if (e.data === 'idr') { want = true; forced = false; } };
     function u8of(r) {
       if (!r) return null;
       if (r instanceof Uint8Array) return r;
@@ -50,15 +51,16 @@
             if (s.hevc) codec = 'hevc'; else if (s.h264 && !codec) codec = 'h264';
             if (s.hdr && !s.key) hdr = u.slice(0);
             if (s.key) keys++;
-            if (want) {
-              if (s.key) {
-                want = false;
-                var out = u;
-                if (!s.hdr && hdr) { out = new Uint8Array(hdr.length + u.length); out.set(hdr, 0); out.set(u, hdr.length); }
-                else out = u.slice(0);
-                bc.postMessage({ frame: out, codec: codec || 'h264' });
-              } else if (!forced) { forced = true; throw new Error('fawaz: request IDR'); }
+            if (s.key) {
+              sending = true;
+              var out = u;
+              if (!s.hdr && hdr) { out = new Uint8Array(hdr.length + u.length); out.set(hdr, 0); out.set(u, hdr.length); }
+              else out = u.slice(0);
+              bc.postMessage({ pkt: out, key: true, codec: codec || 'h264' });
+            } else if (sending) {
+              bc.postMessage({ pkt: u.slice(0), key: false, codec: codec || 'h264' });
             }
+            if (want && !s.key && !forced) { forced = true; want = false; throw new Error('fawaz: request IDR'); }
           }
         } catch (e) { if (e && /fawaz/.test(e.message)) throw e; }
         var now = Date.now();
