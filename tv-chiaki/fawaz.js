@@ -21,7 +21,7 @@
   document.body.appendChild(dbg);
 
   // ---------- subtitle look & settings (same looks as the old FAWAZ GTA6 TV app) ----------
-  var CFG = { style: 0, pm: 0, size: 46, bottom: 70, bgw: 900, pad: 16, hold: 2, speed: 1, dbg: 0 };
+  var CFG = { rt: 55, rb: 100, rl: 0, rr: 100, style: 0, pm: 0, size: 46, bottom: 70, bgw: 900, pad: 16, hold: 2, speed: 1, dbg: 0 };
   try { var sv0 = JSON.parse(localStorage.getItem('fz_cfg') || '{}'); for (var k0 in sv0) if (k0 in CFG) CFG[k0] = sv0[k0]; } catch (e) {}
   function saveCfg() { try { localStorage.setItem('fz_cfg', JSON.stringify(CFG)); } catch (e) {} }
   var STYLE_NAMES = ['Glass غامق', 'Glass فاتح', 'عادي (أسود)', 'بلا خلفية', 'أسود شفاف', 'زهر GTA', 'نيون', 'أبيض', 'شريط عريض', 'غروب Vice City'];
@@ -77,6 +77,10 @@
   var setp = document.createElement('div'); setp.id = 'fzset'; document.body.appendChild(setp);
   var ITEMS = [
     { n: 'الصورة', g: function () { return hdmiMode ? 'HDMI (دقة كاملة)' : 'ريموت بلاي'; }, c: function () { toggleHdmi(); } },
+    { n: '📐 منطقة القراءة: من فوق', g: function () { return CFG.rt + '%'; }, c: function (d) { CFG.rt = Math.max(0, Math.min(CFG.rb - 10, CFG.rt + d * 5)); } },
+    { n: '📐 منطقة القراءة: لتحت', g: function () { return CFG.rb + '%'; }, c: function (d) { CFG.rb = Math.max(CFG.rt + 10, Math.min(100, CFG.rb + d * 5)); } },
+    { n: '📐 منطقة القراءة: من الشمال', g: function () { return CFG.rl + '%'; }, c: function (d) { CFG.rl = Math.max(0, Math.min(CFG.rr - 10, CFG.rl + d * 5)); } },
+    { n: '📐 منطقة القراءة: لليمين', g: function () { return CFG.rr + '%'; }, c: function (d) { CFG.rr = Math.max(CFG.rl + 10, Math.min(100, CFG.rr + d * 5)); } },
     { n: 'الشكل', g: function () { return (CFG.style + 1) + '. ' + STYLE_NAMES[CFG.style]; }, c: function (d) { CFG.style = (CFG.style + d + 10) % 10; } },
     { n: 'مكان الترجمة', g: function () { return PM_NAMES[CFG.pm]; }, c: function (d) { CFG.pm = (CFG.pm + d + 4) % 4; } },
     { n: 'حجم الخط', g: function () { return CFG.size; }, c: function (d) { CFG.size = Math.max(28, Math.min(80, CFG.size + d * 4)); } },
@@ -88,14 +92,22 @@
     { n: 'المربع الزهري', g: function () { return CFG.dbg ? 'ظاهر' : 'مخفي'; }, c: function () { CFG.dbg = CFG.dbg ? 0 : 1; } }
   ];
   var selI = 0, setOpen = false;
+  var areaBox = document.createElement('div');
+  areaBox.style.cssText = 'position:fixed;z-index:99997;border:4px dashed #ff4fa3;background:rgba(255,79,163,.10);display:none;pointer-events:none;box-sizing:border-box';
+  document.body.appendChild(areaBox);
+  function drawArea() {
+    areaBox.style.left = CFG.rl + '%'; areaBox.style.top = CFG.rt + '%';
+    areaBox.style.width = (CFG.rr - CFG.rl) + '%'; areaBox.style.height = (CFG.rb - CFG.rt) + '%';
+    areaBox.style.display = 'block';
+  }
   function drawSet() {
     var h = '<div class="t">⚙️ إعدادات الترجمة</div>';
     ITEMS.forEach(function (it, i) { h += '<div class="r' + (i === selI ? ' on' : '') + '">' + it.n + '<span class="v">' + it.g() + '</span></div>'; });
     h += '<small>⬆️⬇️ اختار · ⬅️➡️ غيّر · OK أو ⏯ أو رجوع للتسكير</small>';
     setp.innerHTML = h;
   }
-  function preview() { setSubText('هيك بتطلع الترجمة عالشاشة'); sub.style.display = 'block'; placeSub(CFG.pm === 1 ? 0.78 : 0.86, 0.92); sideL.sp.textContent = 'لف شمال'; sideL.el.style.left = '330px'; sideL.el.style.bottom = '330px'; sideL.el.style.display = 'block'; }
-  function openSet(o) { setOpen = o; setp.style.display = o ? 'block' : 'none'; if (o) { drawSet(); preview(); } else { sub.style.display = 'none'; sideL.el.style.display = 'none'; sideR.el.style.display = 'none'; saveCfg(); } }
+  function preview() { setSubText('هيك بتطلع الترجمة عالشاشة'); sub.style.display = 'block'; placeSub(CFG.pm === 1 ? 0.78 : 0.86, 0.92); drawArea(); }
+  function openSet(o) { setOpen = o; setp.style.display = o ? 'block' : 'none'; if (o) { drawSet(); preview(); } else { sub.style.display = 'none'; areaBox.style.display = 'none'; saveCfg(); } }
 
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
@@ -350,10 +362,11 @@
     var W = frame.displayWidth, H = frame.displayHeight;
     full.width = W; full.height = H;
     fctx.drawImage(frame, 0, 0, W, H);
-    var y0 = Math.floor(H * TOP), sh = H - y0;
+    var x0 = Math.floor(W * CFG.rl / 100), sw = Math.max(16, Math.floor(W * (CFG.rr - CFG.rl) / 100));
+    var y0 = Math.floor(H * CFG.rt / 100), sh = Math.max(16, Math.floor(H * (CFG.rb - CFG.rt) / 100));
     var sc = Math.min(1.6, 1920 / W);
-    strip.width = Math.round(W * sc); strip.height = Math.round(sh * sc);
-    sctx.drawImage(full, 0, y0, W, sh, 0, 0, strip.width, strip.height);
+    strip.width = Math.round(sw * sc); strip.height = Math.round(sh * sc);
+    sctx.drawImage(full, x0, y0, sw, sh, 0, 0, strip.width, strip.height);
     var SW = strip.width, SH = strip.height;
     var img = sctx.getImageData(0, 0, SW, SH), d = img.data, bright = 0;
     var rows = new Int32Array(SH);
@@ -382,7 +395,7 @@
     }
     sctx.putImageData(img, 0, 0);
     var tctx = thumb.getContext('2d');
-    tctx.drawImage(full, 0, y0, W, sh, 0, 0, thumb.width, thumb.height);
+    tctx.drawImage(full, x0, y0, sw, sh, 0, 0, thumb.width, thumb.height);
     st.note = 'frame ' + W + 'x' + H + ' white=' + (100 * bright / (d.length / 4)).toFixed(1) + '%';
     if (bright < 60) { busy = false; noText(); show(); return; }
     ocr(strip, W, H, y0, sc);
@@ -418,41 +431,14 @@
     var t0 = Date.now();
     worker.recognize(cv).then(function (res) {
       st.ocrMs = Date.now() - t0;
+      var lines = (res.data.lines || []).filter(function (l) { return l.confidence >= 30; })
+        .map(function (l) { return { t: clean(l.text), b: l.bbox }; }).filter(function (l) { return goodLine(l.t); });
       busy = false;
-      var SWp = cv.width;
-      var words = (res.data.words || []).filter(function (w) { return w.confidence >= 30 && clean(w.text); })
-        .map(function (w) { var b = w.bbox; return { t: clean(w.text), x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, cy: (b.y0 + b.y1) / 2, h: b.y1 - b.y0 }; });
-      words.sort(function (a, b) { return a.cy - b.cy; });
-      // rows
-      var rowsW = [];
-      words.forEach(function (w) {
-        var r = rowsW.length ? rowsW[rowsW.length - 1] : null;
-        if (r && Math.abs(w.cy - r.cy) < Math.max(w.h, r.h) * 0.6) { r.w.push(w); r.cy = (r.cy + w.cy) / 2; r.h = Math.max(r.h, w.h); }
-        else rowsW.push({ cy: w.cy, h: w.h, w: [w] });
-      });
-      // split rows into pieces where there is a big horizontal gap, then sort pieces into left / middle / right
-      var zones = { L: [], C: [], R: [] };
-      rowsW.forEach(function (r) {
-        r.w.sort(function (a, b) { return a.x0 - b.x0; });
-        var seg = null;
-        r.w.forEach(function (w) {
-          if (seg && w.x0 - seg.x1 < Math.max(SWp * 0.05, r.h * 2.5)) { seg.t += ' ' + w.t; seg.x1 = Math.max(seg.x1, w.x1); seg.y0 = Math.min(seg.y0, w.y0); seg.y1 = Math.max(seg.y1, w.y1); }
-          else { if (seg) addSeg(seg); seg = { t: w.t, x0: w.x0, x1: w.x1, y0: w.y0, y1: w.y1 }; }
-        });
-        if (seg) addSeg(seg);
-      });
-      function addSeg(g) { var cx = (g.x0 + g.x1) / 2 / SWp; zones[cx < 0.3 ? 'L' : cx > 0.7 ? 'R' : 'C'].push(g); }
-      var any = false;
-      ['L', 'C', 'R'].forEach(function (zk) {
-        var segs = zones[zk].filter(function (g) { return zk === 'C' ? goodLine(g.t) : sideLine(g.t); });
-        if (!segs.length) return;
-        any = true;
-        var t = segs.map(function (g) { return g.t; }).join(' ');
-        var x0 = Math.min.apply(null, segs.map(function (g) { return g.x0; })), x1 = Math.max.apply(null, segs.map(function (g) { return g.x1; }));
-        var yt = Math.min.apply(null, segs.map(function (g) { return g.y0; })), yb = Math.max.apply(null, segs.map(function (g) { return g.y1; }));
-        onText(zk, t, (y0 + yt / sc) / H, (y0 + yb / sc) / H, (x0 + x1) / 2 / SWp);
-      });
-      noText();
+      if (!lines.length) { noText(); show(); return; }
+      var text = lines.map(function (l) { return l.t; }).join(' ');
+      var top = Math.min.apply(null, lines.map(function (l) { return l.b.y0; }));
+      var bot = Math.max.apply(null, lines.map(function (l) { return l.b.y1; }));
+      onText(text, (y0 + top / sc) / H, (y0 + bot / sc) / H);
       show();
     }).catch(function (e) { busy = false; st.note = 'OCR error ' + e; show(); });
   }
@@ -482,35 +468,22 @@
       .then(function (j) { var ar = j[0].map(function (x) { return x[0]; }).join(''); cache[t] = ar; cb(ar); })
       .catch(function (e) { st.note = 'translate error ' + e; show(); });
   }
-  var ZS = { L: { last: '', seen: 0, seq: 0 }, C: { last: '', seen: 0, seq: 0 }, R: { last: '', seen: 0, seq: 0 } };
-  function zoneEl(zk) { return zk === 'C' ? sub : zk === 'L' ? sideL.el : sideR.el; }
-  function onText(zk, text, topFrac, botFrac, cxFrac) {
-    var z = ZS[zk];
-    z.seen = Date.now(); st.lastText = z.seen;
+  function onText(text, topFrac, botFrac) {
+    st.lastText = Date.now();
     var n = norm(text);
-    if (sim(n, z.last) > 0.8) return;
-    z.last = n; st.en = text;
-    var my = ++z.seq;
+    if (sim(n, lastNorm) > 0.8) return;
+    lastNorm = n; st.en = text;
+    var my = ++seq;
     translate(text, function (ar) {
-      if (my !== z.seq) return;
+      if (my !== seq) return;
       st.ar = ar; if (setOpen) return;
-      if (zk === 'C') { setSubText(ar); sub.style.display = 'block'; placeSub(topFrac, botFrac); }
-      else {
-        var sd = zk === 'L' ? sideL : sideR, Wv = window.innerWidth || 1920, Hv = window.innerHeight || 1080;
-        sd.sp.textContent = ar; sd.el.style.display = 'block';
-        sd.el.style.left = Math.max(330, Math.min(Wv - 330, Math.round(cxFrac * Wv))) + 'px';
-        sd.el.style.bottom = Math.max(10, Math.round(Hv - topFrac * Hv + 10)) + 'px';
-      }
+      setSubText(ar); sub.style.display = 'block';
+      placeSub(topFrac, botFrac);
       show();
     });
   }
   function noText() {
-    if (setOpen) return;
-    var now = Date.now();
-    ['L', 'C', 'R'].forEach(function (zk) {
-      var z = ZS[zk], el = zoneEl(zk);
-      if (el.style.display !== 'none' && now - z.seen > 700 + CFG.hold * 1000) { el.style.display = 'none'; z.last = ''; }
-    });
+    if (sub.style.display !== 'none' && Date.now() - st.lastText > 700 + CFG.hold * 1000 && !setOpen) { sub.style.display = 'none'; lastNorm = ''; }
   }
 
   // ---------- 5. loop ----------
