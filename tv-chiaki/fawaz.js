@@ -3,6 +3,7 @@
   'use strict';
   var DBG = true; // text is filled always; the box itself is shown/hidden by settings
   try {
+    if (localStorage.getItem('fz_res_set') !== '1') { localStorage.setItem('streamResolution', '4'); localStorage.setItem('streamFps', '30'); localStorage.setItem('fz_res_set', '1'); }
     if (localStorage.getItem('fz_codec_set') !== '2') {
       ['streamCodec', 'streamCodecLocalPS5', 'streamCodecRemotePS5'].forEach(function (k) { localStorage.setItem(k, 'h264'); });
       localStorage.setItem('streamHdr', '0');
@@ -345,16 +346,34 @@
     full.width = W; full.height = H;
     fctx.drawImage(frame, 0, 0, W, H);
     var y0 = Math.floor(H * TOP), sh = H - y0;
-    var sc = Math.min(1.6, 2000 / W);
+    var sc = Math.min(1.6, 1920 / W);
     strip.width = Math.round(W * sc); strip.height = Math.round(sh * sc);
     sctx.drawImage(full, 0, y0, W, sh, 0, 0, strip.width, strip.height);
-    var img = sctx.getImageData(0, 0, strip.width, strip.height), d = img.data, bright = 0;
-    for (var i = 0; i < d.length; i += 4) {
+    var SW = strip.width, SH = strip.height;
+    var img = sctx.getImageData(0, 0, SW, SH), d = img.data, bright = 0;
+    var rows = new Int32Array(SH);
+    for (var i = 0, p = 0; i < d.length; i += 4, p++) {
       var r = d[i], g = d[i + 1], b = d[i + 2];
       var mn = Math.min(r, g, b), mx = Math.max(r, g, b);
-      var on = mn > 165 && (mx - mn) < 50;
-      if (on) bright++;
+      var on = mn > 150 && (mx - mn) < 60;
+      if (on) { bright++; rows[(p / SW) | 0]++; }
       var v = on ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    // keep only row-bands that look like a line of text (not sky / lights / big white objects)
+    var minRow = Math.max(3, SW * 0.004), y = 0, keepRows = new Uint8Array(SH), bands = 0;
+    while (y < SH) {
+      if (rows[y] < minRow) { y++; continue; }
+      var a = y; while (y < SH && rows[y] >= minRow) y++;
+      var bh = y - a, sum = 0; for (var q = a; q < y; q++) sum += rows[q];
+      var dens = sum / (bh * SW);
+      if (bh >= 8 * sc && bh <= 80 * sc && dens > 0.004 && dens < 0.35) {
+        for (q = Math.max(0, a - 4); q < Math.min(SH, y + 4); q++) keepRows[q] = 1; bands++;
+      }
+    }
+    if (bands) bright = 0;
+    for (var yy = 0; bands && yy < SH; yy++) {
+      if (keepRows[yy]) { bright += rows[yy]; continue; }
+      for (var xx = 0, o = yy * SW * 4; xx < SW; xx++, o += 4) d[o] = d[o + 1] = d[o + 2] = 255;
     }
     sctx.putImageData(img, 0, 0);
     var tctx = thumb.getContext('2d');
@@ -383,14 +402,14 @@
   function goodLine(t) {
     var letters = (t.match(/[A-Za-z]/g) || []).length, lower = (t.match(/[a-z]/g) || []).length;
     var words = t.split(' ').filter(function (w) { return /[A-Za-z]{2,}/.test(w); }).length;
-    return letters >= 4 && lower >= 2 && words >= 2 && letters / t.length > 0.55;
+    return letters >= 4 && lower >= 2 && words >= 2 && letters / t.length > 0.5;
   }
   function ocr(cv, W, H, y0, sc) {
     if (!workerReady) { busy = false; return; }
     var t0 = Date.now();
     worker.recognize(cv).then(function (res) {
       st.ocrMs = Date.now() - t0;
-      var lines = (res.data.lines || []).filter(function (l) { return l.confidence >= 45; })
+      var lines = (res.data.lines || []).filter(function (l) { return l.confidence >= 30; })
         .map(function (l) { return { t: clean(l.text), b: l.bbox }; }).filter(function (l) { return goodLine(l.t); });
       busy = false;
       if (!lines.length) { noText(); show(); return; }
