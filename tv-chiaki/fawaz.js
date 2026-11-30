@@ -115,7 +115,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.4.8 ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.4.9 ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -339,8 +339,69 @@
   var lastAsk = 0;
   function askIdr() { var n = Date.now(); if (n - lastAsk < 4000) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
   var lastPktAt = 0;
+  // ---- AVC (length-prefixed) mode for H.264: lets us restart the decoder on ANY frame after an error ----
+  var avcSps = null, avcPps = null, avcDesc = null, avcCodec = '';
+  function nalsOf(u) {
+    var starts = [], i = 0, n = u.length, out = [];
+    while (i + 3 <= n) {
+      if (u[i] === 0 && u[i + 1] === 0 && (u[i + 2] === 1 || (i + 3 < n && u[i + 2] === 0 && u[i + 3] === 1))) {
+        var sc = u[i + 2] === 1 ? 3 : 4; starts.push([i, i + sc]); i += sc;
+      } else i++;
+    }
+    for (var k = 0; k < starts.length; k++) out.push(u.subarray(starts[k][1], k + 1 < starts.length ? starts[k + 1][0] : n));
+    return out;
+  }
+  function buildDesc() {
+    var s = avcSps, p = avcPps, d = new Uint8Array(11 + s.length + p.length), o = 0;
+    d[o++] = 1; d[o++] = s[1]; d[o++] = s[2]; d[o++] = s[3]; d[o++] = 0xff; d[o++] = 0xe1;
+    d[o++] = s.length >> 8; d[o++] = s.length & 255; d.set(s, o); o += s.length;
+    d[o++] = 1; d[o++] = p.length >> 8; d[o++] = p.length & 255; d.set(p, o);
+    avcDesc = d;
+    avcCodec = 'avc1.' + [s[1], s[2], s[3]].map(function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('');
+  }
+  function makeAvcDecoder() {
+    var d = new VideoDecoder({
+      output: function (frame) {
+        st.frames++;
+        var now = Date.now();
+        if (!busy && now - lastProc > SPEED_VALS[CFG.speed]) { lastProc = now; busy = true; try { onFrame(frame); } catch (e) { busy = false; st.note = 'frame ' + e.message; } }
+        frame.close();
+      },
+      error: function (e) { st.decErr = 'avc ' + (e && e.name) + ': ' + String(e && e.message || e); st.recov++; decoder = null; show(); }
+    });
+    try { d.configure({ codec: avcCodec, description: avcDesc, optimizeForLatency: true, hardwareAcceleration: 'prefer-software' }); st.hw = 'avc-sw'; }
+    catch (e) { try { d.configure({ codec: avcCodec, description: avcDesc, optimizeForLatency: true }); st.hw = 'avc'; } catch (e2) { st.decErr = 'avc configure: ' + e2.message; return null; } }
+    return d;
+  }
+  var avcFresh = true;
+  function onAvcPkt(bytes) {
+    var nals = nalsOf(bytes), keep = [], len = 0, idr = false, changed = false;
+    nals.forEach(function (nl) {
+      if (!nl.length) return;
+      var t = nl[0] & 31;
+      if (t === 7) { if (!avcSps || avcSps.length !== nl.length || avcSps.some(function (x, i) { return x !== nl[i]; })) { avcSps = nl.slice(0); changed = true; } return; }
+      if (t === 8) { if (!avcPps || avcPps.length !== nl.length) { avcPps = nl.slice(0); changed = true; } return; }
+      if (t === 9 || t === 6) return;
+      if (t === 5) idr = true;
+      keep.push(nl); len += 4 + nl.length;
+    });
+    if (!avcSps || !avcPps) return;
+    if (changed || !avcDesc) { buildDesc(); try { decoder && decoder.close(); } catch (e) {} decoder = null; }
+    if (!keep.length) return;
+    if (!decoder) { decoder = makeAvcDecoder(); if (!decoder) return; avcFresh = true; }
+    if (decoder.decodeQueueSize > 60) { qDrop++; try { decoder.close(); } catch (x) {} decoder = null; return; }
+    var out = new Uint8Array(len), o = 0;
+    keep.forEach(function (nl) { out[o++] = nl.length >>> 24; out[o++] = (nl.length >> 16) & 255; out[o++] = (nl.length >> 8) & 255; out[o++] = nl.length & 255; out.set(nl, o); o += nl.length; });
+    try {
+      ts += 16667;
+      decoder.decode(new EncodedVideoChunk({ type: (avcFresh || idr) ? 'key' : 'delta', timestamp: ts, data: out }));
+      if (avcFresh || idr) st.grabs++;
+      avcFresh = false;
+    } catch (e) { st.decErr = 'avc decode ' + e.message; st.recov++; try { decoder.close(); } catch (x) {} decoder = null; }
+  }
   function onPkt(bytes, key, codec) {
     lastPktAt = Date.now();
+    if ((codec || curCodec) === 'h264' && typeof VideoDecoder !== 'undefined') { curCodec = 'h264'; return onAvcPkt(bytes); }
     if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; needKey = true; psHdr = null; }
     if (key) { var p = extractPS(bytes, curCodec); if (p) psHdr = p; }
     var asKey = key;
