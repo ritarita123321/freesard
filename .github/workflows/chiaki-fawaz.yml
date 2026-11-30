@@ -20,9 +20,17 @@ jobs:
           git clone --depth 1 -b tizen-port https://github.com/Trent407/chiaki-tizen ct
           git clone https://github.com/streetpea/chiaki-ng.git chiaki-ng
           cd chiaki-ng
-          C=$(git rev-list -n1 --before="2026-09-18" HEAD)
-          echo "chiaki-ng commit $C"
-          git checkout -q $C
+          OKC=""
+          for D in 2026-09-18 2026-09-01 2026-08-01 2026-10-15 2026-07-01 2026-11-30; do
+            C=$(git rev-list -n1 --before="$D" HEAD)
+            git checkout -q -f $C
+            ALL=1
+            for P in ../ct/patches/*.patch; do git apply --check "$P" 2>/dev/null || ALL=0; done
+            echo "date $D commit $C patches_ok=$ALL"
+            if [ $ALL = 1 ]; then OKC=$C; break; fi
+          done
+          if [ -z "$OKC" ]; then echo "::error title=patches::no chiaki-ng commit accepts the patches"; exit 1; fi
+          echo "::notice title=chiaki-ng::$OKC"
           git submodule update --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete || git submodule update --init --recursive --depth 1
       - name: Samsung Emscripten SDK
         run: |
@@ -31,14 +39,30 @@ jobs:
           cd emscripten-release-bundle/emsdk && ./emsdk activate latest-fastcomp
       - name: Patch + build
         run: |
-          set -e
-          source emscripten-release-bundle/emsdk/emsdk_env.sh
+          source emscripten-release-bundle/emsdk/emsdk_env.sh > /dev/null
+          emcc --version | head -1
           echo 'aW1wb3J0IHN5cyxyZQpwPXN5cy5hcmd2WzFdOyBzPW9wZW4ocCxlbmNvZGluZz0ndXRmLTgnKS5yZWFkKCkKaGVscGVycz1yJycnCi8vIC0tLS0gRkFXQVo6IGdyYWIgb25lIGRlY29kYWJsZSBrZXkgZnJhbWUgZm9yIG9uLVRWIE9DUiAtLS0tLS0tLS0tLS0tLS0tLS0tCnN0ZDo6YXRvbWljPGludD4gZ19mel9ncmFiezB9OwpzdGQ6OmF0b21pYzxib29sPiBnX2Z6X2lkcl9hc2tlZHtmYWxzZX07CnN0ZDo6dmVjdG9yPHVpbnQ4X3Q+IGdfZnpfaGRyOwoKYm9vbCBGYXdhekhhc05hbChjb25zdCB1aW50OF90ICpiLCBzaXplX3QgbiwgaW50IHQxLCBpbnQgdDIpCnsKCWZvcihzaXplX3QgaSA9IDA7IGkgKyA0IDwgbjsgaSsrKQoJewoJCWlmKGJbaV0gIT0gMCB8fCBiW2kgKyAxXSAhPSAwKQoJCQljb250aW51ZTsKCQlzaXplX3QgbzsKCQlpZihiW2kgKyAyXSA9PSAxKSBvID0gaSArIDM7CgkJZWxzZSBpZihiW2kgKyAyXSA9PSAwICYmIGJbaSArIDNdID09IDEpIG8gPSBpICsgNDsKCQllbHNlIGNvbnRpbnVlOwoJCWlmKG8gPj0gbikgYnJlYWs7CgkJaW50IHQgPSBiW29dICYgMHgxZjsKCQlpZih0ID09IHQxIHx8IHQgPT0gdDIpIHJldHVybiB0cnVlOwoJfQoJcmV0dXJuIGZhbHNlOwp9Cgpib29sIEZhd2F6T25WaWRlbyhjb25zdCB1aW50OF90ICpidWYsIHNpemVfdCBzaXplLCBib29sIG9rKQp7Cglib29sIGtleSA9IEZhd2F6SGFzTmFsKGJ1Ziwgc2l6ZSwgNSwgNSk7Cglib29sIGhkciA9IEZhd2F6SGFzTmFsKGJ1Ziwgc2l6ZSwgNywgOCk7CglpZihoZHIgJiYgIWtleSkKCQlnX2Z6X2hkci5hc3NpZ24oYnVmLCBidWYgKyBzaXplKTsKCWlmKGdfZnpfZ3JhYi5sb2FkKCkgIT0gMSkKCQlyZXR1cm4gb2s7CglpZigha2V5KQoJewoJCWlmKCFnX2Z6X2lkcl9hc2tlZC5leGNoYW5nZSh0cnVlKSkKCQkJcmV0dXJuIGZhbHNlOyAvLyBhc2sgdGhlIGNvbnNvbGUgZm9yIGEgZnJlc2ggSURSCgkJcmV0dXJuIG9rOwoJfQoJc2l6ZV90IGhsID0gaGRyID8gMCA6IGdfZnpfaGRyLnNpemUoKTsKCWlmKCFoZHIgJiYgaGwgPT0gMCkKCQlyZXR1cm4gb2s7Cgl1aW50OF90ICpwID0gc3RhdGljX2Nhc3Q8dWludDhfdCAqPihzdGQ6Om1hbGxvYyhobCArIHNpemUpKTsKCWlmKCFwKQoJCXJldHVybiBvazsKCWlmKGhsKQoJCXN0ZDo6bWVtY3B5KHAsIGdfZnpfaGRyLmRhdGEoKSwgaGwpOwoJc3RkOjptZW1jcHkocCArIGhsLCBidWYsIHNpemUpOwoJZ19mel9ncmFiLnN0b3JlKDApOwojaWZkZWYgX19FTVNDUklQVEVOX18KCU1BSU5fVEhSRUFEX0FTWU5DX0VNX0FTTSh7CgkJdmFyIGQgPSBIRUFQVTguc2xpY2UoJDAsICQwICsgJDEpOwoJCV9mcmVlKCQwKTsKCQlpZih0eXBlb2Ygd2luZG93ICE9PSAndW5kZWZpbmVkJyAmJiB3aW5kb3cuRmF3YXpGcmFtZSkgd2luZG93LkZhd2F6RnJhbWUoZCk7Cgl9LCBwLCBzdGF0aWNfY2FzdDxpbnQ+KGhsICsgc2l6ZSkpOwojZWxzZQoJc3RkOjpmcmVlKHApOwojZW5kaWYKCXJldHVybiBvazsKfQoKJycnCmFuY2hvcj0nYm9vbCBWaWRlb1NhbXBsZUNiKHVpbnQ4X3QgKmJ1Ziwgc2l6ZV90IGJ1Zl9zaXplLCBpbnQzMl90IGZyYW1lc19sb3N0LCBib29sIGZyYW1lX3JlY292ZXJlZCwgdm9pZCAqdXNlciknCmFzc2VydCBzLmNvdW50KGFuY2hvcik9PTEsICdhbmNob3IxJwpzPXMucmVwbGFjZShhbmNob3IsIGhlbHBlcnMrYW5jaG9yLDEpCmEyPSdcdGJvb2wgb2sgPSBzdGF0ZS0+cGxheWVyLT5QdXNoVmlkZW9BY2Nlc3NVbml0KGJ1ZiwgYnVmX3NpemUsIGZyYW1lc19sb3N0KTtcbicKYXNzZXJ0IHMuY291bnQoYTIpPT0xLCAnYW5jaG9yMicKcz1zLnJlcGxhY2UoYTIsIGEyKydcdG9rID0gRmF3YXpPblZpZGVvKGJ1ZiwgYnVmX3NpemUsIG9rKTtcbicsMSkKcz1zLnJzdHJpcCgpKycnJwoKI2lmZGVmIF9fRU1TQ1JJUFRFTl9fCmV4dGVybiAiQyIgRU1TQ1JJUFRFTl9LRUVQQUxJVkUgdm9pZCBjdF9mYXdhel9ncmFiKCkKewoJZ19mel9pZHJfYXNrZWQuc3RvcmUoZmFsc2UpOwoJZ19mel9ncmFiLnN0b3JlKDEpOwp9CiNlbmRpZgonJycKb3BlbihwLCd3JyxlbmNvZGluZz0ndXRmLTgnKS53cml0ZShzKQpwcmludCgnYnJpZGdlIHBhdGNoZWQnKQo=' | base64 -d > bridge_patch.py
-          python3 bridge_patch.py ct/wasm/src/bridge.cc
+          python3 bridge_patch.py ct/wasm/src/bridge.cc 2>&1 | tee build.log
+          test ${PIPESTATUS[0]} = 0 || exit 1
           cd ct
           export CHIAKI_NG_ROOT=$GITHUB_WORKSPACE/chiaki-ng
-          ./build.sh wasm
-          ./build.sh app
+          ./build.sh wasm >> ../build.log 2>&1 || exit 1
+          ./build.sh app >> ../build.log 2>&1 || exit 1
+          tail -n 5 ../build.log
+      - name: Show build errors
+        if: failure()
+        run: |
+          touch build.log
+          grep -n -i -E "error|fatal|undefined|not found|failed" build.log | grep -v -i "werror" | tail -n 40 > err.txt || true
+          tail -n 40 build.log > tail.txt
+          python3 - <<'PY'
+          def ann(title, path):
+              t = open(path, errors='replace').read()[-6000:]
+              t = t.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              print('::error title=' + title + '::' + t)
+          ann('errors', 'err.txt')
+          ann('tail', 'tail.txt')
+          PY
       - name: Add FAWAZ
         run: |
           set -e
