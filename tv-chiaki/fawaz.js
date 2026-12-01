@@ -115,7 +115,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.3 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.4 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -297,8 +297,6 @@
 
   // ---------- 1. decode the whole stream (WebCodecs), look at ~1 frame per second ----------
   var decTry = 0, decoder = null, ts = 0, busy = false, lastGrab = 0, curCodec = '', needKey = true, lastProc = 0, qDrop = 0;
-  var full = document.createElement('canvas');
-  var fctx = full.getContext('2d', { willReadFrequently: true });
   function codecStr(c) { return c === 'hevc' ? 'hev1.1.6.L153.B0' : 'avc1.640028'; }
   function makeDecoder() {
     if (typeof VideoDecoder === 'undefined') { st.decErr = 'no WebCodecs on this TV'; return null; }
@@ -429,13 +427,12 @@
   var sctx = strip.getContext('2d', { willReadFrequently: true });
   function onFrame(frame) {
     var W = frame.displayWidth, H = frame.displayHeight;
-    full.width = W; full.height = H;
-    fctx.drawImage(frame, 0, 0, W, H);
     var x0 = Math.floor(W * CFG.rl / 100), sw = Math.max(16, Math.floor(W * (CFG.rr - CFG.rl) / 100));
     var y0 = Math.floor(H * CFG.rt / 100), sh = Math.max(16, Math.floor(H * (CFG.rb - CFG.rt) / 100));
     var sc = Math.min(1.2, 1500 / W);
-    strip.width = Math.round(sw * sc); strip.height = Math.round(sh * sc);
-    sctx.drawImage(full, x0, y0, sw, sh, 0, 0, strip.width, strip.height);
+    var tw = Math.round(sw * sc), th = Math.round(sh * sc);
+    if (strip.width !== tw || strip.height !== th) { strip.width = tw; strip.height = th; }
+    sctx.drawImage(frame, x0, y0, sw, sh, 0, 0, tw, th);
     var SW = strip.width, SH = strip.height;
     var img = sctx.getImageData(0, 0, SW, SH), d = img.data, bright = 0;
     var rows = new Int32Array(SH);
@@ -463,7 +460,7 @@
       for (var xx = 0, o = yy * SW * 4; xx < SW; xx++, o += 4) d[o] = d[o + 1] = d[o + 2] = 255;
     }
     sctx.putImageData(img, 0, 0);
-    if (CFG.dbg) thumb.getContext('2d').drawImage(full, x0, y0, sw, sh, 0, 0, thumb.width, thumb.height);
+    if (CFG.dbg) thumb.getContext('2d').drawImage(strip, 0, 0, thumb.width, thumb.height);
     st.note = 'frame ' + W + 'x' + H + ' white=' + (100 * bright / (d.length / 4)).toFixed(1) + '%';
     if (bright < 60) { busy = false; noText(); show(); return; }
     ocr(strip, W, H, y0, sc);
@@ -505,7 +502,7 @@
     worker.recognize(cv).then(function (res) {
       st.ocrMs = Date.now() - t0;
       ocrRuns++;
-      if (ocrRuns % 120 === 0) recycleOcr();
+      if (ocrRuns % 30 === 0) recycleOcr();
       var lines = (res.data.lines || []).filter(function (l) { return l.confidence >= 30; })
         .map(function (l) { return { t: clean(l.text), b: l.bbox }; }).filter(function (l) { return goodLine(l.t); });
       busy = false;
@@ -565,46 +562,46 @@
   // ---------- auto connect: open the app -> it wakes the PS5 and starts the stream by itself; reconnects after a drop ----------
   var AUTO = { started: false, lastBack: 0, tries: 0, was: false, quitAt: 0, stableSince: 0 };
   document.addEventListener('keydown', function (e) { if (e.keyCode === 10009 || e.keyCode === 8) AUTO.lastBack = Date.now(); }, true);
-  function autoGo(first) {
-    try {
-      var list = (typeof loadConsoles === 'function') ? loadConsoles() : [];
-      var entry = null;
-      for (var i = 0; i < list.length; i++) if (list[i].registKeyB64 && list[i].rpKeyB64) { entry = list[i]; if (list[i].ps5) break; }
-      if (!entry) { st.note = 'auto: no paired console'; show(); return; }
-      AUTO.tries++; AUTO.was = false;
-      st.note = (first ? 'auto connect ' : 'auto reconnect ') + entry.host + ' #' + AUTO.tries; show();
-      try { if (C && C.wakeup) C.wakeup(entry.host, entry.registKeyB64, entry.ps5 ? 1 : 0); } catch (x) {}
-      setTimeout(function () { try { if (!state.streaming) startStream(entry); } catch (x) { st.note = 'auto: ' + x.message; show(); } }, first ? 2500 : 1500);
-    } catch (e) { st.note = 'auto error ' + e.message; show(); }
+  function pairedCard() {
+    var cards = document.querySelectorAll('#console-list .console-card');
+    for (var i = 0; i < cards.length; i++) { var c = cards[i]; if (c.dataset.paired === '1' && c.offsetParent !== null) return c; }
+    return null;
   }
+  var lastTry = 0;
   setInterval(function () {
-    if (typeof state === 'undefined' || !state.moduleReady || typeof startStream !== 'function') return;
-    var now = Date.now();
-    if (state.streaming) {
+    var now = Date.now(), live = now - lastPktAt < 5000;
+    if (live) {
       if (!AUTO.was) { AUTO.was = true; AUTO.stableSince = now; }
       if (now - AUTO.stableSince > 60000) AUTO.tries = 0;
-      AUTO.quitAt = 0; return;
+      return;
     }
-    if (!AUTO.started) { AUTO.started = true; autoGo(true); return; }
-    if (AUTO.was && now - AUTO.lastBack > 6000 && AUTO.tries < 6) {
-      if (!AUTO.quitAt) { AUTO.quitAt = now; return; }
-      if (now - AUTO.quitAt > 3000) { AUTO.quitAt = 0; autoGo(false); }
-    }
+    if (AUTO.was) { AUTO.was = false; AUTO.dropAt = now; }
+    if (now - lastTry < 15000 || AUTO.tries >= 6) return;
+    if (now - AUTO.lastBack < 8000) return;
+    if (AUTO.started && AUTO.dropAt && now - AUTO.dropAt < 3000) return;
+    var card = pairedCard(); if (!card) return;
+    AUTO.started = true; AUTO.tries++; lastTry = now;
+    st.note = 'auto connect #' + AUTO.tries; show();
+    try { card.click(); } catch (e) { st.note = 'auto ' + e.message; }
   }, 1000);
 
 
   // ---------- remote diagnostics: status goes to ntfy.sh so the developer can watch what happens ----------
-  var T0 = Date.now(), TOPIC = 'fawaz-tv-k3x9q7m2wz', lastErr = '';
+  var T0 = Date.now(), TOPIC = 'fawaz-tv-k3x9q7m2wz', lastErr = '', cpuLoad = -1;
+  function sysMem() { try { return Math.round(tizen.systeminfo.getAvailableMemory() / 1048576) + '/' + Math.round(tizen.systeminfo.getTotalMemory() / 1048576); } catch (e) { return 'x'; } }
+  function pollCpu() { try { tizen.systeminfo.getPropertyValue('CPU', function (c) { cpuLoad = Math.round(c.load * 100); }, function () {}); } catch (e) {} }
   function tsend(kind, extra) {
     try {
       var m = (performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + 'MB' : '?';
-      var o = { k: kind, v: '0.5.3', up: Math.round((Date.now() - T0) / 1000), mem: m,
+      var o = { k: kind, v: '0.5.4', sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
         strm: (typeof state !== 'undefined' && state) ? !!state.streaming : null,
         frames: st.frames, keys: st.grabs, rec: st.recov, q: decoder ? decoder.decodeQueueSize : -1,
         ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60),
         hook: (typeof hk !== 'undefined') ? hk.calls : -1, auto: AUTO.tries, err: lastErr };
       if (extra) o.x = extra;
-      fetch('https://ntfy.sh/' + TOPIC, { method: 'POST', body: JSON.stringify(o) }).catch(function () {});
+      var body = JSON.stringify(o);
+      if (kind === 'pagehide' || kind === 'visibility' || kind === 'unload') { try { if (navigator.sendBeacon && navigator.sendBeacon('https://ntfy.sh/' + TOPIC, body)) return; } catch (x) {} }
+      fetch('https://ntfy.sh/' + TOPIC, { method: 'POST', body: body, keepalive: true }).catch(function () {});
     } catch (e) {}
   }
   window.addEventListener('error', function (e) { lastErr = String(e && (e.message || e.type)) + ' @' + (e && e.filename ? String(e.filename).split('/').pop() + ':' + e.lineno : ''); tsend('error'); });
@@ -612,7 +609,9 @@
   document.addEventListener('visibilitychange', function () { tsend('visibility', document.hidden ? 'hidden' : 'visible'); });
   window.addEventListener('pagehide', function () { tsend('pagehide'); });
   setTimeout(function () { tsend('boot'); }, 3000);
-  setInterval(function () { tsend('tick'); }, 10000);
+  window.addEventListener('beforeunload', function () { tsend('unload'); });
+  try { tizen.systeminfo.addPropertyValueChangeListener('MEMORY', function (m) { tsend('lowmem', m.status); }); } catch (e) {}
+  setInterval(function () { pollCpu(); tsend('tick'); }, 5000);
 
   // ---------- 5. loop ----------
   setInterval(function () {
