@@ -115,7 +115,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.0 ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.2 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -337,7 +337,7 @@
     return r;
   }
   var lastAsk = 0;
-  function askIdr() { var n = Date.now(); if (n - lastAsk < 4000) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
+  function askIdr() { var n = Date.now(); if (n - lastAsk < 2500) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
   var lastPktAt = 0;
   // ---- AVC (length-prefixed) mode for H.264: lets us restart the decoder on ANY frame after an error ----
   var avcSps = null, avcPps = null, avcDesc = null, avcCodec = '';
@@ -373,7 +373,7 @@
     catch (e) { try { d.configure({ codec: avcCodec, description: avcDesc, optimizeForLatency: true }); st.hw = 'avc'; } catch (e2) { st.decErr = 'avc configure: ' + e2.message; return null; } }
     return d;
   }
-  var avcFresh = true;
+  var avcFresh = true, avcFirst = true;
   function onAvcPkt(bytes) {
     var nals = nalsOf(bytes), keep = [], len = 0, idr = false, changed = false;
     nals.forEach(function (nl) {
@@ -388,7 +388,11 @@
     if (!avcSps || !avcPps) return;
     if (changed || !avcDesc) { buildDesc(); try { decoder && decoder.close(); } catch (e) {} decoder = null; }
     if (!keep.length) return;
-    if (!decoder) { decoder = makeAvcDecoder(); if (!decoder) return; avcFresh = true; }
+    if (!decoder) {
+      // the TV's decoder only restarts on a real key frame (IDR) -> ask the PS5 for one and wait
+      if (!idr && !avcFirst) { askIdr(); return; }
+      decoder = makeAvcDecoder(); if (!decoder) return; avcFresh = true; avcFirst = false;
+    }
     if (decoder.decodeQueueSize > 60) { qDrop++; try { decoder.close(); } catch (x) {} decoder = null; return; }
     var out = new Uint8Array(len), o = 0;
     keep.forEach(function (nl) { out[o++] = nl.length >>> 24; out[o++] = (nl.length >> 16) & 255; out[o++] = (nl.length >> 8) & 255; out[o++] = nl.length & 255; out.set(nl, o); o += nl.length; });
@@ -459,15 +463,19 @@
       for (var xx = 0, o = yy * SW * 4; xx < SW; xx++, o += 4) d[o] = d[o + 1] = d[o + 2] = 255;
     }
     sctx.putImageData(img, 0, 0);
-    var tctx = thumb.getContext('2d');
-    tctx.drawImage(full, x0, y0, sw, sh, 0, 0, thumb.width, thumb.height);
+    if (CFG.dbg) thumb.getContext('2d').drawImage(full, x0, y0, sw, sh, 0, 0, thumb.width, thumb.height);
     st.note = 'frame ' + W + 'x' + H + ' white=' + (100 * bright / (d.length / 4)).toFixed(1) + '%';
     if (bright < 60) { busy = false; noText(); show(); return; }
     ocr(strip, W, H, y0, sc);
   }
 
   // ---------- 3. OCR (tesseract.js) ----------
-  var worker = null, workerReady = false;
+  var worker = null, workerReady = false, ocrRuns = 0;
+  function recycleOcr() {
+    var old = worker; workerReady = false; worker = null;
+    try { old && old.terminate(); } catch (e) {}
+    initOcr.started = true; initOcr();
+  }
   function initOcr() {
     if (typeof Tesseract === 'undefined') { st.note = 'tesseract not loaded'; show(); return; }
     Tesseract.createWorker('eng', 1, {}).then(function (w) {
@@ -496,6 +504,8 @@
     var t0 = Date.now();
     worker.recognize(cv).then(function (res) {
       st.ocrMs = Date.now() - t0;
+      ocrRuns++;
+      if (ocrRuns % 120 === 0) recycleOcr();
       var lines = (res.data.lines || []).filter(function (l) { return l.confidence >= 30; })
         .map(function (l) { return { t: clean(l.text), b: l.bbox }; }).filter(function (l) { return goodLine(l.t); });
       busy = false;
@@ -510,7 +520,7 @@
 
   // ---------- 4. translate ----------
   var GLOSS = {"keep right":"خليك عاليمين","keep left":"خليك عالشمال","turn right":"لف يمين","turn left":"لف شمال","get in":"طلاع","get in the car":"طلاع عالسيارة","get out":"انزل","take cover":"تخبّى","lose the cops":"ضيّع الشرطة","lose the police":"ضيّع الشرطة","follow me":"لحقني","watch out":"انتبه","let's go":"يلّا نمشي","come on":"يلّا","hold on":"استنى شوي","wasted":"متت","busted":"انمسكت","mission passed":"نجحت المهمة","mission failed":"فشلت المهمة","pull over":"صفّ عجنب","stay here":"خليك هون","go to the marker":"روح عالعلامة"};
-  var cache = {}, lastNorm = '', seq = 0;
+  var cacheN = 0, cache = {}, lastNorm = '', seq = 0;
   function norm(t) { return t.toLowerCase().replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim(); }
   function sim(a, b) {
     if (!a || !b) return 0; if (a === b) return 1;
@@ -530,7 +540,7 @@
     if (cache[t]) return cb(cache[t]);
     fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=' + encodeURIComponent(prep(t)))
       .then(function (r) { return r.json(); })
-      .then(function (j) { var ar = j[0].map(function (x) { return x[0]; }).join(''); cache[t] = ar; cb(ar); })
+      .then(function (j) { var ar = j[0].map(function (x) { return x[0]; }).join(''); cacheN++; if (cacheN > 300) { cache = {}; cacheN = 0; } cache[t] = ar; cb(ar); })
       .catch(function (e) { st.note = 'translate error ' + e; show(); });
   }
   function onText(text, topFrac, botFrac) {
