@@ -21,9 +21,9 @@
   document.body.appendChild(dbg);
 
   // ---------- subtitle look & settings (same looks as the old FAWAZ GTA6 TV app) ----------
-  var CFG = { hport: 0, rt: 55, rb: 100, rl: 0, rr: 100, style: 0, pm: 0, size: 46, bottom: 70, bgw: 900, pad: 16, hold: 2, speed: 0, dbg: 0, cv: 0 };
+  var CFG = { hport: 0, rt: 70, rb: 97, rl: 10, rr: 90, style: 0, pm: 0, size: 46, bottom: 70, bgw: 900, pad: 16, hold: 2, speed: 0, dbg: 0, cv: 0 };
   try { var sv0 = JSON.parse(localStorage.getItem('fz_cfg') || '{}'); for (var k0 in sv0) if (k0 in CFG) CFG[k0] = sv0[k0]; } catch (e) {}
-  if (CFG.cv !== 3) { CFG.speed = 0; CFG.cv = 3; }
+  if (CFG.cv !== 4) { CFG.speed = 0; CFG.rt = 70; CFG.rb = 97; CFG.rl = 10; CFG.rr = 90; CFG.cv = 4; } // read only the bottom strip: lighter + smoother
   CFG.pm = 0; // translation always above the English text
   function saveCfg() { try { localStorage.setItem('fz_cfg', JSON.stringify(CFG)); } catch (e) {} }
   var STYLE_NAMES = ['Glass غامق', 'Glass فاتح', 'عادي (أسود)', 'بلا خلفية', 'أسود شفاف', 'زهر GTA', 'نيون', 'أبيض', 'شريط عريض', 'غروب Vice City'];
@@ -115,7 +115,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.4.9 ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.0 ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -429,7 +429,7 @@
     fctx.drawImage(frame, 0, 0, W, H);
     var x0 = Math.floor(W * CFG.rl / 100), sw = Math.max(16, Math.floor(W * (CFG.rr - CFG.rl) / 100));
     var y0 = Math.floor(H * CFG.rt / 100), sh = Math.max(16, Math.floor(H * (CFG.rb - CFG.rt) / 100));
-    var sc = Math.min(1.3, 1600 / W);
+    var sc = Math.min(1.2, 1500 / W);
     strip.width = Math.round(sw * sc); strip.height = Math.round(sh * sc);
     sctx.drawImage(full, x0, y0, sw, sh, 0, 0, strip.width, strip.height);
     var SW = strip.width, SH = strip.height;
@@ -552,6 +552,36 @@
   }
 
   setTimeout(function tryInit() { if (typeof Tesseract === 'undefined') return setTimeout(tryInit, 1000); if (!initOcr.started) { initOcr.started = true; initOcr(); } }, 500);
+  // ---------- auto connect: open the app -> it wakes the PS5 and starts the stream by itself; reconnects after a drop ----------
+  var AUTO = { started: false, lastBack: 0, tries: 0, was: false, quitAt: 0, stableSince: 0 };
+  document.addEventListener('keydown', function (e) { if (e.keyCode === 10009 || e.keyCode === 8) AUTO.lastBack = Date.now(); }, true);
+  function autoGo(first) {
+    try {
+      var list = (typeof loadConsoles === 'function') ? loadConsoles() : [];
+      var entry = null;
+      for (var i = 0; i < list.length; i++) if (list[i].registKeyB64 && list[i].rpKeyB64) { entry = list[i]; if (list[i].ps5) break; }
+      if (!entry) { st.note = 'auto: no paired console'; show(); return; }
+      AUTO.tries++; AUTO.was = false;
+      st.note = (first ? 'auto connect ' : 'auto reconnect ') + entry.host + ' #' + AUTO.tries; show();
+      try { if (C && C.wakeup) C.wakeup(entry.host, entry.registKeyB64, entry.ps5 ? 1 : 0); } catch (x) {}
+      setTimeout(function () { try { if (!state.streaming) startStream(entry); } catch (x) { st.note = 'auto: ' + x.message; show(); } }, first ? 2500 : 1500);
+    } catch (e) { st.note = 'auto error ' + e.message; show(); }
+  }
+  setInterval(function () {
+    if (typeof state === 'undefined' || !state.moduleReady || typeof startStream !== 'function') return;
+    var now = Date.now();
+    if (state.streaming) {
+      if (!AUTO.was) { AUTO.was = true; AUTO.stableSince = now; }
+      if (now - AUTO.stableSince > 60000) AUTO.tries = 0;
+      AUTO.quitAt = 0; return;
+    }
+    if (!AUTO.started) { AUTO.started = true; autoGo(true); return; }
+    if (AUTO.was && now - AUTO.lastBack > 6000 && AUTO.tries < 6) {
+      if (!AUTO.quitAt) { AUTO.quitAt = now; return; }
+      if (now - AUTO.quitAt > 3000) { AUTO.quitAt = 0; autoGo(false); }
+    }
+  }, 1000);
+
   // ---------- 5. loop ----------
   setInterval(function () {
     var v = document.getElementById('stream-video');
