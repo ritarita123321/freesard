@@ -6,6 +6,10 @@
     var bc = new BroadcastChannel('fawaz');
     var want = false, forced = false, calls = 0, keys = 0, vids = 0, lastStat = 0, kinds = '', codec = '', nalSeen = {}, hdr = null;
     var sending = false;
+    // packets go on their own channel, opened only in the thread that really carries video,
+    // so the 16 chiaki threads don't each receive (and copy) every video packet
+    var vc = null;
+    function vpost(m) { if (!vc) vc = new BroadcastChannel('fawazv'); vc.postMessage(m); }
     var skip = false;
     bc.onmessage = function (e) { if (e.data === 'hdmi1') skip = true; else if (e.data === 'hdmi0') skip = false; else if (e.data === 'idr') { want = true; forced = false; } };
     function u8of(r) {
@@ -57,9 +61,9 @@
               var out = u;
               if (!s.hdr && hdr) { out = new Uint8Array(hdr.length + u.length); out.set(hdr, 0); out.set(u, hdr.length); }
               else out = u.slice(0);
-              bc.postMessage({ pkt: out, key: true, codec: codec || 'h264' });
+              vpost({ pkt: out, key: true, codec: codec || 'h264' });
             } else if (sending) {
-              bc.postMessage({ pkt: u.slice(0), key: false, codec: codec || 'h264' });
+              vpost({ pkt: u.slice(0), key: false, codec: codec || 'h264' });
             }
             if (want && !s.key && !forced) { forced = true; want = false; throw new Error('fawaz: request IDR'); }
             if (skip && !s.key) throw new Error('fawaz: hdmi skip'); // TV player gets nothing, HDMI picture stays
@@ -68,7 +72,7 @@
         var now = Date.now();
         if (now - lastStat > 2000) {
           lastStat = now;
-          bc.postMessage({ stat: { calls: calls, vids: vids, keys: keys, kinds: kinds + ' ' + codec + ' nal:' + Object.keys(nalSeen).join(','), hooked: hooked.join(',') } });
+          vpost({ stat: { calls: calls, vids: vids, keys: keys, kinds: kinds + ' ' + codec + ' nal:' + Object.keys(nalSeen).join(','), hooked: hooked.join(',') } });
         }
         return r;
       };
