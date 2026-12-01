@@ -115,7 +115,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.2 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.3 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -591,6 +591,28 @@
       if (now - AUTO.quitAt > 3000) { AUTO.quitAt = 0; autoGo(false); }
     }
   }, 1000);
+
+
+  // ---------- remote diagnostics: status goes to ntfy.sh so the developer can watch what happens ----------
+  var T0 = Date.now(), TOPIC = 'fawaz-tv-k3x9q7m2wz', lastErr = '';
+  function tsend(kind, extra) {
+    try {
+      var m = (performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + 'MB' : '?';
+      var o = { k: kind, v: '0.5.3', up: Math.round((Date.now() - T0) / 1000), mem: m,
+        strm: (typeof state !== 'undefined' && state) ? !!state.streaming : null,
+        frames: st.frames, keys: st.grabs, rec: st.recov, q: decoder ? decoder.decodeQueueSize : -1,
+        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60),
+        hook: (typeof hk !== 'undefined') ? hk.calls : -1, auto: AUTO.tries, err: lastErr };
+      if (extra) o.x = extra;
+      fetch('https://ntfy.sh/' + TOPIC, { method: 'POST', body: JSON.stringify(o) }).catch(function () {});
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) { lastErr = String(e && (e.message || e.type)) + ' @' + (e && e.filename ? String(e.filename).split('/').pop() + ':' + e.lineno : ''); tsend('error'); });
+  window.addEventListener('unhandledrejection', function (e) { lastErr = 'promise: ' + String(e && e.reason && (e.reason.message || e.reason)); });
+  document.addEventListener('visibilitychange', function () { tsend('visibility', document.hidden ? 'hidden' : 'visible'); });
+  window.addEventListener('pagehide', function () { tsend('pagehide'); });
+  setTimeout(function () { tsend('boot'); }, 3000);
+  setInterval(function () { tsend('tick'); }, 10000);
 
   // ---------- 5. loop ----------
   setInterval(function () {
