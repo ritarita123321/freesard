@@ -43,6 +43,7 @@ jobs:
           s=s.replace('version="0.2.0"','version="%s"' % os.environ['VER'].strip()).replace('<name>Chiaki for Tizen</name>','<name>Chiaki FAWAZ</name>')
           add=('<access origin="https://translate.googleapis.com" subdomains="true"/>\n'
                '    <access origin="https://cdn.jsdelivr.net" subdomains="true"/>\n'
+               '    <access origin="https://ntfy.sh" subdomains="true"/>\n'
                '    <tizen:privilege name="http://tizen.org/privilege/tv.window"/>\n'
                '    <tizen:profile')
           s=s.replace('<tizen:profile',add,1)
