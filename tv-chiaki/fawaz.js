@@ -3,6 +3,7 @@
   'use strict';
   var DBG = true; // text is filled always; the box itself is shown/hidden by settings
   try {
+    if (localStorage.getItem('fz_br_set') !== '1') { localStorage.setItem('streamBitrateLocal', '5000'); localStorage.setItem('fz_br_set', '1'); }
     if (localStorage.getItem('fz_res_set') !== '2') { localStorage.setItem('streamResolution', '3'); localStorage.setItem('streamFps', '30'); localStorage.setItem('fz_res_set', '2'); }
     if (localStorage.getItem('fz_codec_set') !== '2') {
       ['streamCodec', 'streamCodecLocalPS5', 'streamCodecRemotePS5'].forEach(function (k) { localStorage.setItem(k, 'h264'); });
@@ -63,7 +64,7 @@
     dbg.style.display = CFG.dbg ? 'block' : 'none';
   }
   var sideL = mkSide(), sideR = mkSide();
-  function setSubText(t) { subtext.textContent = t; }
+  function setSubText(t) { subtext.style.whiteSpace = 'pre-line'; subtext.textContent = t; }
   // position: topF / botF = text top / bottom as fraction of the picture (null = fixed)
   function placeSub(topF, botF) {
     var H = window.innerHeight || 1080;
@@ -115,7 +116,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.7 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.8 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -305,7 +306,7 @@
     var d = new VideoDecoder({
       output: function (frame) {
         st.frames++;
-        var now = Date.now();
+        var now = Date.now(); lastOutAt = now;
         if (!busy && now - lastProc > SPEED_VALS[CFG.speed]) { lastProc = now; busy = true; try { onFrame(frame); } catch (e) { busy = false; st.note = 'frame ' + e.message; } }
         frame.close();
       },
@@ -338,7 +339,7 @@
   }
   var lastAsk = 0;
   function askIdr() { var n = Date.now(); if (n - lastAsk < 2500) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
-  var lastPktAt = 0;
+  var lastPktAt = 0, lastOutAt = 0, wdAt = 0, liveSince = 0;
   // ---- AVC (length-prefixed) mode for H.264: lets us restart the decoder on ANY frame after an error ----
   var avcSps = null, avcPps = null, avcDesc = null, avcCodec = '';
   function nalsOf(u) {
@@ -363,7 +364,7 @@
     var d = new VideoDecoder({
       output: function (frame) {
         st.frames++;
-        var now = Date.now();
+        var now = Date.now(); lastOutAt = now;
         if (!busy && now - lastProc > SPEED_VALS[CFG.speed]) { lastProc = now; busy = true; try { onFrame(frame); } catch (e) { busy = false; st.note = 'frame ' + e.message; } }
         frame.close();
       },
@@ -437,12 +438,13 @@
     sctx.drawImage(frame, x0, y0, sw, sh, 0, 0, tw, th);
     var SW = strip.width, SH = strip.height;
     var img = sctx.getImageData(0, 0, SW, SH), d = img.data, bright = 0;
-    var rows = new Int32Array(SH);
+    var rows = new Int32Array(SH), col = new Uint8Array(SW * SH), rx0 = new Int32Array(SH).fill(SW), rx1 = new Int32Array(SH).fill(-1);
     for (var i = 0, p = 0; i < d.length; i += 4, p++) {
       var r = d[i], g = d[i + 1], b = d[i + 2];
       var mn = Math.min(r, g, b), mx = Math.max(r, g, b);
       var on = mn > 150 && (mx - mn) < 60;
-      if (on) { bright++; rows[(p / SW) | 0]++; }
+      if (on) { bright++; var ry = (p / SW) | 0, rxx = p - ry * SW; rows[ry]++; if (rxx < rx0[ry]) rx0[ry] = rxx; if (rxx > rx1[ry]) rx1[ry] = rxx; }
+      else if (mx > 175 && mx - mn >= 60) col[p] = 1;
       var v = on ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v;
     }
     // keep only row-bands that look like a line of text (not sky / lights / big white objects)
@@ -458,15 +460,26 @@
     }
     if (bands) bright = 0;
     for (var yy = 0; bands && yy < SH; yy++) {
-      if (keepRows[yy]) { bright += rows[yy]; continue; }
+      if (keepRows[yy]) {
+        bright += rows[yy];
+        var lo = -1, hi = -1;
+        for (var k = Math.max(0, yy - 12); k < Math.min(SH, yy + 12); k++) if (rx1[k] >= 0) { if (lo < 0 || rx0[k] < lo) lo = rx0[k]; if (rx1[k] > hi) hi = rx1[k]; }
+        if (lo >= 0) {
+          var ext = Math.round((hi - lo) * 0.35) + 20, xa = Math.max(0, lo - ext), xb = Math.min(SW - 1, hi + ext);
+          for (var x2 = xa, o2 = (yy * SW + xa) * 4; x2 <= xb; x2++, o2 += 4) if (col[yy * SW + x2]) d[o2] = d[o2 + 1] = d[o2 + 2] = 0;
+        }
+        continue;
+      }
       for (var xx = 0, o = yy * SW * 4; xx < SW; xx++, o += 4) d[o] = d[o + 1] = d[o + 2] = 255;
     }
     sctx.putImageData(img, 0, 0);
     if (CFG.dbg) thumb.getContext('2d').drawImage(strip, 0, 0, thumb.width, thumb.height);
     st.note = 'frame ' + W + 'x' + H + ' white=' + (100 * bright / (d.length / 4)).toFixed(1) + '%';
     if (bright < 60) { busy = false; noText(); show(); return; }
+    SW_last = SW;
     ocr(strip, W, H, y0, sc);
   }
+  var SW_last = 1000;
 
   // ---------- 3. OCR (tesseract.js) ----------
   var worker = null, workerReady = false, ocrRuns = 0;
@@ -490,11 +503,14 @@
   }
   var OCRFIX = [[/(^|[\s"(])[l|1](?=[\s'’]|$)/g, '$1I'], [/(^|[\s"(])[l|1]'/g, "$1I'"], [/\b0(?=[a-z])/g, 'o'], [/(?<=[a-z])0\b/g, 'o'],
     [/\brn(?=[aeiou])/g, 'm'], [/(?<=[a-z])rn(?=[a-z])/g, 'm'], [/\bvv/g, 'w'], [/\bIt'sa\b/g, "It's a"], [/(?<=[a-z])I(?=[a-z])/g, 'l'],
-    [/\bscmewhere\b/g, 'somewhere'], [/\bscme/g, 'some'], [/\bcf\b/g, 'of'], [/\btbe\b/g, 'the'], [/\btlie\b/g, 'the'], [/\bwbat\b/g, 'what'], [/\bh0w\b/g, 'how']];
+    [/\bscmewhere\b/g, 'somewhere'], [/^Mey\b/, 'Hey'], [/\bMey(?=[,.!?])/g, 'Hey'], [/\bSeanch\b/g, 'Search'], [/\bseanch\b/g, 'search'], [/\bOkey\b/g, 'Okay'], [/\bIet\b/g, 'let'], [/\bIet's\b/g, "let's"], [/\bLet'S\b/g, "Let's"], [/\bscme/g, 'some'], [/\bcf\b/g, 'of'], [/\btbe\b/g, 'the'], [/\btlie\b/g, 'the'], [/\bwbat\b/g, 'what'], [/\bh0w\b/g, 'how']];
   function clean(t) {
     t = t.replace(/[|_~`<>{}\[\]\\\/=+*#@^]/g, ' ').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
     t = t.replace(/^[^A-Za-z"'(]+/, '').replace(/[^A-Za-z.!?"')]+$/, function (m) { return /[.!?]/.test(m) ? m.replace(/[^.!?]/g, '') : ''; });
     for (var i = 0; i < OCRFIX.length; i++) t = t.replace(OCRFIX[i][0], OCRFIX[i][1]);
+    t = t.replace(/(^|\s)[^\sIAaO](?=\s|$)/g, '$1').replace(/(^|\s)[a-z]{1,2}(?=\s+[A-Z])/g, function (m, a) { return /^(?:\s*)(a|an|to|of|in|on|at|is|it|be|we|go|so|no|do|my|me|he|by|up|us|or|if|oh|ah|uh|ok)$/.test(m.trim()) ? m : a; });
+    t = t.replace(/^\s*[^A-Za-z"'(]+/, '').replace(/\s+/g, ' ').trim();
+    t = t.replace(/\b([A-Z][a-z]*)\. ([a-z])/g, '$1, $2');
     return t;
   }
   function goodLine(t) {
@@ -517,10 +533,17 @@
         .map(function (l) { return { t: clean(l.text), b: l.bbox }; }).filter(function (l) { return goodLine(l.t); });
       busy = false;
       if (!lines.length) { noText(); show(); return; }
-      var text = lines.map(function (l) { return l.t; }).join(' ');
-      var top = Math.min.apply(null, lines.map(function (l) { return l.b.y0; }));
+      lines.sort(function (a, b) { return a.b.y0 - b.b.y0; });
+      var blocks = [[lines[0]]];
+      for (var bi = 1; bi < lines.length; bi++) {
+        var pv = lines[bi - 1], cu = lines[bi], lh = Math.max(8, pv.b.y1 - pv.b.y0), gap = cu.b.y0 - pv.b.y1;
+        var pc = (pv.b.x0 + pv.b.x1) / 2, cc = (cu.b.x0 + cu.b.x1) / 2;
+        if (gap > lh * 0.9 || Math.abs(pc - cc) > SW_last * 0.25) blocks.push([cu]); else blocks[blocks.length - 1].push(cu);
+      }
+      var texts = blocks.map(function (bl) { return bl.map(function (l) { return l.t; }).join(' '); });
+      var top = lines[0].b.y0;
       var bot = Math.max.apply(null, lines.map(function (l) { return l.b.y1; }));
-      onText(text, (y0 + top / sc) / H, (y0 + bot / sc) / H);
+      onText(texts, (y0 + top / sc) / H, (y0 + bot / sc) / H);
       show();
     }).catch(function (e) { busy = false; st.note = 'OCR error ' + e; show(); });
   }
@@ -539,6 +562,12 @@
   }
   // American slang -> plain English so the translator gets it right
   var SLANG = [
+    ["what the fuck", "what the hell"], ["the fuck", ""], ["fuck up", "mess up"], ["fucked up", "messed up"], ["fucks up", "messes up"], ["fuck it", "forget it"], ["fuck off", "go away"], ["fuck this", "I hate this"], ["fuck that", "no way"], ["fuck yeah", "hell yes"], ["fuck no", "hell no"],
+    ["oh shit", "oh no"], ["holy shit", "wow"], ["bullshit", "nonsense"], ["piece of shit", "worthless person"], ["no shit", "obviously"], ["shit's", "things are"], ["this shit", "this thing"], ["that shit", "that thing"], ["son of a bitch", "bastard"], ["motherfucker", "bastard"], ["motherfuckers", "bastards"], ["dumbass", "idiot"], ["jackass", "idiot"],
+    ["we're on the clock", "we are short on time"], ["on the clock", "short on time"], ["we're in", "we got inside"], ["we are in", "we got inside"], ["ease up", "slow down"], ["my man", "my friend"], ["what you say", "what do you say"], ["you good", "are you okay"], ["we good", "are we okay"],
+    ["hard right", "turn sharply right"], ["hard left", "turn sharply left"], ["we got this", "we can do this"], ["you got this", "you can do it"], ["lose 'em", "escape from them"], ["lose them", "escape from them"],
+    ["step on it", "drive faster"], ["floor it", "drive faster"], ["punch it", "drive faster"], ["hit the gas", "drive faster"], ["get outta here", "get out of here"], ["move it", "hurry up"], ["let's roll", "let's go"], ["we're good", "we are safe"],
+    ["take him out", "kill him"], ["take 'em out", "kill them"], ["take them out", "kill them"], ["waste him", "kill him"], ["smoke him", "kill him"], ["light him up", "shoot him"], ["lay low", "hide for a while"], ["heat's off", "police stopped chasing"], ["the heat", "the police"],
     ["no cap", "seriously"], ["deadass", "seriously"], ["for real", "seriously"], ["fr", "seriously"], ["on god", "I swear"], ["on my mama", "I swear"], ["ong", "I swear"],
     ["finna", "going to"], ["tryna", "trying to"], ["gonna", "going to"], ["wanna", "want to"], ["gotta", "have to"], ["hafta", "have to"], ["oughta", "ought to"], ["outta", "out of"],
     ["lemme", "let me"], ["gimme", "give me"], ["dunno", "don't know"], ["kinda", "kind of"], ["sorta", "sort of"], ["lotta", "lot of"], ["coulda", "could have"], ["shoulda", "should have"], ["woulda", "would have"],
@@ -559,7 +588,8 @@
   });
   function prep(t) {
     for (var i = 0; i < SLANG_RE.length; i++) t = t.replace(SLANG_RE[i][0], function (m, a) { return a + SLANG_RE[i][1]; });
-    t = t.replace(/(\w)in'(?![A-Za-z])/g, '$1ing').replace(/\s+/g, ' ').trim();
+    t = t.replace(/(\w)in'(?![A-Za-z])/g, '$1ing').replace(/(^|[.!?]\s+)(have to|going to|trying to|want to)\b/gi, function (m, p, v) { return p + 'I ' + v.toLowerCase(); }).replace(/(^|[.!?]\s+)(gotta|wanna|gonna|tryna|finna)\b/gi, '$1I $2');
+    t = t.replace(/\s+/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/^[,\s]+/, '').trim();
     return t;
   }
   var ENG = [
@@ -586,7 +616,7 @@
     var q = encodeURIComponent(prep(t)), now = Date.now(), order = ENG.filter(function (e) { return e.bad < now; });
     if (!order.length) { ENG.forEach(function (e) { e.bad = 0; }); order = ENG.slice(); }
     (function next(i) {
-      if (i >= order.length) { st.trFail++; show(); return; }
+      if (i >= order.length) { st.trFail++; show(); return cb(''); }
       var e = order[i];
       fetchT(e.url(q), 2500).then(function (j) {
         var ar = e.get(j); if (!ar || !/[\u0600-\u06FF]/.test(ar)) throw new Error('empty');
@@ -598,18 +628,23 @@
       });
     })(0);
   }
-  function onText(text, topFrac, botFrac) {
+  function onText(texts, topFrac, botFrac) {
     st.lastText = Date.now();
+    if (typeof texts === 'string') texts = [texts];
+    var text = texts.join(' | ');
     var n = norm(text);
     if (sim(n, lastNorm) > 0.8) return;
     lastNorm = n; st.en = text;
-    var my = ++seq;
-    translate(text, function (ar) {
-      if (my !== seq) return;
-      st.ar = ar; if (setOpen) return;
-      setSubText(ar); sub.style.display = 'block';
-      placeSub(topFrac, botFrac);
-      show();
+    var my = ++seq, out = new Array(texts.length), left = texts.length;
+    texts.forEach(function (t, i) {
+      translate(t, function (ar) {
+        out[i] = ar; if (--left > 0 || my !== seq) return;
+        var all = out.filter(Boolean).join('\n');
+        st.ar = all; if (setOpen || !all) return;
+        setSubText(all); sub.style.display = 'block';
+        placeSub(topFrac, botFrac);
+        show();
+      });
     });
   }
   function noText() {
@@ -628,6 +663,13 @@
   var lastTry = 0;
   setInterval(function () {
     var now = Date.now(), live = now - lastPktAt < 5000;
+    if (live && !liveSince) liveSince = now; if (!live) liveSince = 0;
+    // picture stuck (PS5 not sending a fresh key frame): restart the remote-play link, the HDMI game is not touched
+    if (live && hdmiMode && !setOpen && liveSince && now - liveSince > 20000 && now - Math.max(lastOutAt, liveSince) > 9000 && now - wdAt > 30000) {
+      wdAt = now; st.wd = (st.wd || 0) + 1; st.note = 'restart link #' + st.wd; lastTry = 0; AUTO.tries = 0; liveSince = 0;
+      try { var ev = new KeyboardEvent('keydown', { bubbles: true }); Object.defineProperty(ev, 'keyCode', { get: function () { return 413; } }); document.dispatchEvent(ev); } catch (e) {}
+      return;
+    }
     if (live) {
       if (!AUTO.was) { AUTO.was = true; AUTO.stableSince = now; }
       if (now - AUTO.stableSince > 60000) AUTO.tries = 0;
@@ -651,10 +693,10 @@
   function tsend(kind, extra) {
     try {
       var m = (performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + 'MB' : '?';
-      var o = { k: kind, v: '0.5.7', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
+      var o = { k: kind, v: '0.5.8', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
         strm: (typeof state !== 'undefined' && state) ? !!state.streaming : null,
         frames: st.frames, keys: st.grabs, rec: st.recov, q: decoder ? decoder.decodeQueueSize : -1,
-        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
+        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), wd: st.wd || 0, tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
         hook: (typeof hk !== 'undefined') ? hk.calls : -1, auto: AUTO.tries, err: lastErr };
       if (extra) o.x = extra;
       var body = JSON.stringify(o);
