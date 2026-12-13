@@ -44,6 +44,7 @@ jobs:
           add=('<access origin="https://translate.googleapis.com" subdomains="true"/>\n'
                '    <access origin="https://cdn.jsdelivr.net" subdomains="true"/>\n'
                '    <access origin="https://ntfy.sh" subdomains="true"/>\n'
+               '    <access origin="https://ntfy.envs.net" subdomains="true"/>\n'
                '    <access origin="https://clients5.google.com" subdomains="true"/>\n'
                '    <access origin="https://api.mymemory.translated.net" subdomains="true"/>\n'
                '    <tizen:privilege name="http://tizen.org/privilege/tv.window"/>\n'
