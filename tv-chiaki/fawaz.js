@@ -115,7 +115,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.6 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.7 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -645,21 +645,22 @@
 
 
   // ---------- remote diagnostics: status goes to ntfy.sh so the developer can watch what happens ----------
-  var T0 = Date.now(), TOPIC = 'fawaz-tv-k3x9q7m2wz', lastErr = '', cpuLoad = -1;
+  var T0 = Date.now(), TOPIC = 'fawaz-tv-k3x9q7m2wz', lastErr = '', cpuLoad = -1, tfail = '', tseq = 0;
   function sysMem() { try { return Math.round(tizen.systeminfo.getAvailableMemory() / 1048576) + '/' + Math.round(tizen.systeminfo.getTotalMemory() / 1048576); } catch (e) { return 'x'; } }
   function pollCpu() { try { tizen.systeminfo.getPropertyValue('CPU', function (c) { cpuLoad = Math.round(c.load * 100); }, function () {}); } catch (e) {} }
   function tsend(kind, extra) {
     try {
       var m = (performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + 'MB' : '?';
-      var o = { k: kind, v: '0.5.6', sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
+      var o = { k: kind, v: '0.5.7', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
         strm: (typeof state !== 'undefined' && state) ? !!state.streaming : null,
         frames: st.frames, keys: st.grabs, rec: st.recov, q: decoder ? decoder.decodeQueueSize : -1,
         ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
         hook: (typeof hk !== 'undefined') ? hk.calls : -1, auto: AUTO.tries, err: lastErr };
       if (extra) o.x = extra;
       var body = JSON.stringify(o);
-      if (kind === 'pagehide' || kind === 'visibility' || kind === 'unload') { try { if (navigator.sendBeacon && navigator.sendBeacon('https://ntfy.sh/' + TOPIC, body)) return; } catch (x) {} }
-      fetch('https://ntfy.sh/' + TOPIC, { method: 'POST', body: body, keepalive: true }).catch(function () {});
+      var host = 'https://ntfy.envs.net/'; // ntfy.sh allows only 250 messages a day per house
+      if (kind === 'pagehide' || kind === 'visibility' || kind === 'unload') { try { if (navigator.sendBeacon && navigator.sendBeacon(host + TOPIC, body)) return; } catch (x) {} }
+      fetch(host + TOPIC, { method: 'POST', body: body, keepalive: true }).then(function (r) { if (!r.ok) tfail = 'HTTP ' + r.status; }).catch(function (e) { tfail = String(e).slice(0, 30); });
     } catch (e) {}
   }
   window.addEventListener('error', function (e) { lastErr = String(e && (e.message || e.type)) + ' @' + (e && e.filename ? String(e.filename).split('/').pop() + ':' + e.lineno : ''); tsend('error'); });
