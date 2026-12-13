@@ -116,7 +116,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.8 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.9 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -511,9 +511,19 @@
     t = t.replace(/(^|\s)[^\sIAaO](?=\s|$)/g, '$1').replace(/(^|\s)[a-z]{1,2}(?=\s+[A-Z])/g, function (m, a) { return /^(?:\s*)(a|an|to|of|in|on|at|is|it|be|we|go|so|no|do|my|me|he|by|up|us|or|if|oh|ah|uh|ok)$/.test(m.trim()) ? m : a; });
     t = t.replace(/^\s*[^A-Za-z"'(]+/, '').replace(/\s+/g, ' ').trim();
     t = t.replace(/\b([A-Z][a-z]*)\. ([a-z])/g, '$1, $2');
+    var m0 = t.match(/^([A-Za-z]{1,4})\s+(?=[A-Z])/); if (m0 && typeof COMMON !== 'undefined' && !COMMON[m0[1].toLowerCase()]) t = t.slice(m0[0].length);
     return t;
   }
+var COMMON = {"a":1,"about":1,"after":1,"again":1,"ah":1,"ain't":1,"all":1,"almost":1,"alone":1,"already":1,"also":1,"always":1,"am":1,"an":1,"and":1,"another":1,"any":1,"anything":1,"are":1,"around":1,"ass":1,"at":1,"away":1,"baby":1,"back":1,"bad":1,"be":1,"been":1,"before":1,"big":1,"bike":1,"bitch":1,"boss":1,"both":1,"boy":1,"break":1,"bro":1,"brother":1,"by":1,"call":1,"came":1,"can":1,"can't":1,"car":1,"cash":1,"close":1,"collect":1,"come":1,"cops":1,"could":1,"dad":1,"damn":1,"day":1,"dead":1,"deliver":1,"did":1,"didn't":1,"die":1,"do":1,"does":1,"don't":1,"done":1,"door":1,"down":1,"drive":1,"drop":1,"dude":1,"each":1,"easy":1,"enter":1,"escape":1,"ever":1,"everybody":1,"everyone":1,"everything":1,"fast":1,"few":1,"find":1,"fine":1,"first":1,"fix":1,"follow":1,"for":1,"friend":1,"from":1,"fuck":1,"fucking":1,"get":1,"girl":1,"give":1,"go":1,"going":1,"gone":1,"gonna":1,"good":1,"got":1,"gotta":1,"grab":1,"great":1,"gun":1,"guy":1,"guys":1,"had":1,"hard":1,"has":1,"hate":1,"have":1,"he":1,"he'll":1,"he's":1,"head":1,"hear":1,"hell":1,"help":1,"her":1,"here":1,"hers":1,"hey":1,"him":1,"his":1,"hold":1,"home":1,"homie":1,"house":1,"how":1,"how's":1,"hurry":1,"i":1,"i'd":1,"i'll":1,"i'm":1,"if":1,"in":1,"into":1,"is":1,"it":1,"it's":1,"its":1,"jason":1,"job":1,"just":1,"keep":1,"kill":1,"know":1,"last":1,"leave":1,"left":1,"let":1,"let's":1,"lift":1,"like":1,"listen":1,"little":1,"long":1,"look":1,"lose":1,"lot":1,"lots":1,"love":1,"lu":1,"lucia":1,"make":1,"man":1,"many":1,"maybe":1,"me":1,"men":1,"mine":1,"mom":1,"money":1,"more":1,"most":1,"move":1,"much":1,"my":1,"nah":1,"need":1,"never":1,"new":1,"next":1,"night":1,"no":1,"not":1,"nothing":1,"now":1,"of":1,"off":1,"office":1,"oh":1,"ok":1,"okay":1,"old":1,"on":1,"one":1,"only":1,"onto":1,"open":1,"or":1,"other":1,"our":1,"ours":1,"out":1,"over":1,"phone":1,"pick":1,"place":1,"please":1,"police":1,"pull":1,"push":1,"put":1,"quick":1,"quickly":1,"reach":1,"ready":1,"real":1,"really":1,"return":1,"right":1,"road":1,"room":1,"run":1,"safe":1,"said":1,"same":1,"saw":1,"say":1,"see":1,"she":1,"she's":1,"shit":1,"shoot":1,"should":1,"sister":1,"slow":1,"so":1,"some":1,"somebody":1,"someone":1,"something":1,"sorry":1,"speak":1,"still":1,"stop":1,"street":1,"sure":1,"take":1,"talk":1,"tell":1,"than":1,"thank":1,"thanks":1,"that":1,"that's":1,"the":1,"their":1,"them":1,"then":1,"there":1,"there's":1,"they":1,"they're":1,"thing":1,"things":1,"think":1,"this":1,"three":1,"through":1,"time":1,"to":1,"together":1,"too":1,"truck":1,"try":1,"trying":1,"two":1,"uh":1,"up":1,"us":1,"very":1,"wait":1,"wanna":1,"want":1,"was":1,"watch":1,"way":1,"we":1,"we'll":1,"we're":1,"well":1,"were":1,"what":1,"what's":1,"when":1,"where":1,"where's":1,"who":1,"who's":1,"why":1,"will":1,"window":1,"with":1,"won't":1,"work":1,"would":1,"yeah":1,"yep":1,"yes":1,"yo":1,"you":1,"you'll":1,"you're":1,"your":1,"yours":1};
+  function realWords(t) {
+    var ws = t.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter(Boolean);
+    var known = ws.filter(function (w) { return COMMON[w] || (w.length >= 4 && /[aeiouy]/.test(w) && !/[^aeiouy]{5}/.test(w)); }).length;
+    return { n: ws.length, k: known };
+  }
   function goodLine(t) {
+    var rw = realWords(t);
+    if (rw.n <= 3 && rw.k < Math.ceil(rw.n * 0.67)) return false; // "AV ma mop", "FY gd", "TE goof"
+    if (rw.k < rw.n * 0.5) return false;
     var letters = (t.match(/[A-Za-z]/g) || []).length, lower = (t.match(/[a-z]/g) || []).length;
     var words = t.split(' ').filter(function (w) { return /[A-Za-z]{2,}/.test(w); }).length;
     return letters >= 4 && lower >= 2 && words >= 2 && letters / t.length > 0.5;
@@ -528,7 +538,7 @@
     worker.recognize(cv).then(function (res) {
       st.ocrMs = Date.now() - t0;
       ocrRuns++;
-      if (ocrRuns % 150 === 0) recycleOcr();
+      if (ocrRuns % 100 === 0) recycleOcr();
       var lines = (res.data.lines || []).filter(function (l) { return l.confidence >= 30; })
         .map(function (l) { return { t: clean(l.text), b: l.bbox }; }).filter(function (l) { return goodLine(l.t); });
       busy = false;
@@ -693,7 +703,7 @@
   function tsend(kind, extra) {
     try {
       var m = (performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + 'MB' : '?';
-      var o = { k: kind, v: '0.5.8', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
+      var o = { k: kind, v: '0.5.9', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
         strm: (typeof state !== 'undefined' && state) ? !!state.streaming : null,
         frames: st.frames, keys: st.grabs, rec: st.recov, q: decoder ? decoder.decodeQueueSize : -1,
         ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), wd: st.wd || 0, tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
