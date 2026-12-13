@@ -115,7 +115,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.5 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.6 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -431,7 +431,7 @@
     var W = frame.displayWidth, H = frame.displayHeight;
     var x0 = Math.floor(W * CFG.rl / 100), sw = Math.max(16, Math.floor(W * (CFG.rr - CFG.rl) / 100));
     var y0 = Math.floor(H * CFG.rt / 100), sh = Math.max(16, Math.floor(H * (CFG.rb - CFG.rt) / 100));
-    var sc = Math.min(1.2, 1500 / W);
+    var sc = Math.min(1.6, 2000 / W);
     var tw = Math.round(sw * sc), th = Math.round(sh * sc);
     if (strip.width !== tw || strip.height !== th) { strip.width = tw; strip.height = th; }
     sctx.drawImage(frame, x0, y0, sw, sh, 0, 0, tw, th);
@@ -471,23 +471,31 @@
   // ---------- 3. OCR (tesseract.js) ----------
   var worker = null, workerReady = false, ocrRuns = 0;
   function recycleOcr() {
-    var old = worker; workerReady = false; worker = null;
-    try { old && old.terminate(); } catch (e) {}
-    initOcr.started = true; initOcr();
+    if (recycleOcr.busy || typeof Tesseract === 'undefined') return;
+    recycleOcr.busy = true;
+    var nw;
+    Tesseract.createWorker('eng', 1, {}).then(function (w) { nw = w; return w.setParameters(OCR_PARAMS); })
+      .then(function () { var old = worker; worker = nw; workerReady = true; recycleOcr.busy = false; setTimeout(function () { try { old && old.terminate(); } catch (e) {} }, 3000); })
+      .catch(function () { recycleOcr.busy = false; try { nw && nw.terminate(); } catch (e) {} });
   }
+  var OCR_PARAMS = { tessedit_pageseg_mode: '6', preserve_interword_spaces: '1',
+    tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,!?'-:;\"$%()&" };
   function initOcr() {
     if (typeof Tesseract === 'undefined') { st.note = 'tesseract not loaded'; show(); return; }
     Tesseract.createWorker('eng', 1, {}).then(function (w) {
       worker = w;
-      return w.setParameters({
-        tessedit_pageseg_mode: '6',
-        tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,!?'-:;\"$%()&"
-      });
+      return w.setParameters(OCR_PARAMS);
     }).then(function () { workerReady = true; st.note = 'OCR ready'; show(); })
       .catch(function (e) { st.ocrErr = String(e && e.message || e); initOcr.started = false; show(); });
   }
+  var OCRFIX = [[/(^|[\s"(])[l|1](?=[\s'’]|$)/g, '$1I'], [/(^|[\s"(])[l|1]'/g, "$1I'"], [/\b0(?=[a-z])/g, 'o'], [/(?<=[a-z])0\b/g, 'o'],
+    [/\brn(?=[aeiou])/g, 'm'], [/(?<=[a-z])rn(?=[a-z])/g, 'm'], [/\bvv/g, 'w'], [/\bIt'sa\b/g, "It's a"], [/(?<=[a-z])I(?=[a-z])/g, 'l'],
+    [/\bscmewhere\b/g, 'somewhere'], [/\bscme/g, 'some'], [/\bcf\b/g, 'of'], [/\btbe\b/g, 'the'], [/\btlie\b/g, 'the'], [/\bwbat\b/g, 'what'], [/\bh0w\b/g, 'how']];
   function clean(t) {
-    return t.replace(/[|_~`<>{}\[\]\\\/=+*#@^]/g, ' ').replace(/\s+/g, ' ').trim();
+    t = t.replace(/[|_~`<>{}\[\]\\\/=+*#@^]/g, ' ').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+    t = t.replace(/^[^A-Za-z"'(]+/, '').replace(/[^A-Za-z.!?"')]+$/, function (m) { return /[.!?]/.test(m) ? m.replace(/[^.!?]/g, '') : ''; });
+    for (var i = 0; i < OCRFIX.length; i++) t = t.replace(OCRFIX[i][0], OCRFIX[i][1]);
+    return t;
   }
   function goodLine(t) {
     var letters = (t.match(/[A-Za-z]/g) || []).length, lower = (t.match(/[a-z]/g) || []).length;
@@ -504,7 +512,7 @@
     worker.recognize(cv).then(function (res) {
       st.ocrMs = Date.now() - t0;
       ocrRuns++;
-      if (ocrRuns % 30 === 0) recycleOcr();
+      if (ocrRuns % 150 === 0) recycleOcr();
       var lines = (res.data.lines || []).filter(function (l) { return l.confidence >= 30; })
         .map(function (l) { return { t: clean(l.text), b: l.bbox }; }).filter(function (l) { return goodLine(l.t); });
       busy = false;
@@ -529,18 +537,66 @@
       prev = cur; }
     return 1 - prev[b.length] / Math.max(a.length, b.length);
   }
+  // American slang -> plain English so the translator gets it right
+  var SLANG = [
+    ["no cap", "seriously"], ["deadass", "seriously"], ["for real", "seriously"], ["fr", "seriously"], ["on god", "I swear"], ["on my mama", "I swear"], ["ong", "I swear"],
+    ["finna", "going to"], ["tryna", "trying to"], ["gonna", "going to"], ["wanna", "want to"], ["gotta", "have to"], ["hafta", "have to"], ["oughta", "ought to"], ["outta", "out of"],
+    ["lemme", "let me"], ["gimme", "give me"], ["dunno", "don't know"], ["kinda", "kind of"], ["sorta", "sort of"], ["lotta", "lot of"], ["coulda", "could have"], ["shoulda", "should have"], ["woulda", "would have"],
+    ["ain't", "is not"], ["y'all", "you guys"], ["ya'll", "you guys"], ["ya", "you"], ["yer", "your"], ["'em", "them"], ["cuz", "because"], ["'cause", "because"], ["cause", "because"], ["til", "until"], ["'til", "until"],
+    ["nah", "no"], ["nope", "no"], ["yeah", "yes"], ["yep", "yes"], ["yup", "yes"], ["aight", "alright"], ["ight", "alright"], ["a'ight", "alright"], ["iight", "alright"],
+    ["bro", "brother"], ["bruh", "man"], ["dawg", "man"], ["homie", "friend"], ["homeboy", "friend"], ["fam", "friend"], ["dude", "man"], ["shawty", "girl"],
+    ["cops", "police"], ["po-po", "police"], ["popo", "police"], ["five-o", "police"], ["5-0", "police"], ["feds", "federal agents"],
+    ["opps", "enemies"], ["opp", "enemy"], ["beef", "conflict"], ["snitch", "informer"], ["strap", "gun"], ["strapped", "armed"], ["blicky", "gun"], ["glizzy", "pistol"],
+    ["whip", "car"], ["crib", "house"], ["bread", "money"], ["racks", "thousands of dollars"], ["rack", "thousand dollars"], ["bands", "thousands of dollars"], ["stacks", "money"], ["guap", "money"], ["cheddar", "money"], ["bucks", "dollars"],
+    ["lit", "amazing"], ["say less", "understood"], ["my bad", "sorry"], ["my b", "sorry"], ["salty", "upset"], ["sus", "suspicious"], ["lowkey", "secretly"], ["highkey", "really"], ["shook", "scared"], ["tripping", "acting crazy"], ["trippin'", "acting crazy"], ["trippin", "acting crazy"], ["buggin'", "acting crazy"], ["buggin", "acting crazy"],
+    ["chill", "relax"], ["chill out", "calm down"], ["dip", "leave"], ["bounce", "leave"], ["peace out", "goodbye"], ["hit me up", "contact me"], ["hit you up", "contact you"], ["what's good", "how are you"], ["what's up", "how are you"], ["wassup", "how are you"], ["sup", "how are you"],
+    ["slippin'", "not paying attention"], ["slippin", "not paying attention"], ["catch you slippin'", "catch you off guard"], ["catch you slipping", "catch you off guard"], ["got your back", "support you"], ["I got you", "I will help you"], ["hella", "very"], ["wack", "lame"], ["finesse", "trick"], ["hustle", "work hard"], ["heist", "robbery"], ["hit a lick", "do a robbery"],
+    ["frickin'", ""], ["freakin'", ""], ["friggin'", ""], ["fuckin'", ""], ["fucking", ""], ["effing", ""],
+    ["'bout", "about"], ["'round", "around"], ["nothin'", "nothing"], ["somethin'", "something"], ["doin'", "doing"], ["goin'", "going"], ["talkin'", "talking"], ["lookin'", "looking"], ["messin'", "messing"], ["comin'", "coming"], ["sayin'", "saying"], ["gettin'", "getting"], ["makin'", "making"], ["runnin'", "running"], ["playin'", "playing"], ["fixin'", "about"]
+  ];
+  var SLANG_RE = SLANG.slice().sort(function (a, b) { return b[0].length - a[0].length; }).map(function (p) {
+    return [new RegExp("(^|[^A-Za-z'])" + p[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "(?![A-Za-z'])", 'gi'), p[1]];
+  });
   function prep(t) {
-    return t.replace(/\bcops\b/gi, 'police').replace(/\bgonna\b/gi, 'going to').replace(/\bwanna\b/gi, 'want to')
-      .replace(/\bgotta\b/gi, 'have to').replace(/\bain't\b/gi, 'is not').replace(/\byeah\b/gi, 'yes');
+    for (var i = 0; i < SLANG_RE.length; i++) t = t.replace(SLANG_RE[i][0], function (m, a) { return a + SLANG_RE[i][1]; });
+    t = t.replace(/(\w)in'(?![A-Za-z])/g, '$1ing').replace(/\s+/g, ' ').trim();
+    return t;
+  }
+  var ENG = [
+    { id: 'g1', bad: 0, url: function (q) { return 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=' + q; },
+      get: function (j) { return j[0].map(function (x) { return x[0]; }).join(''); } },
+    { id: 'g2', bad: 0, url: function (q) { return 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=ar&q=' + q; },
+      get: function (j) { var x = j[0]; if (Array.isArray(x)) x = x[0]; if (j.sentences) x = j.sentences.map(function (s) { return s.trans || ''; }).join(''); return String(x); } },
+    { id: 'g3', bad: 0, url: function (q) { return 'https://translate.googleapis.com/translate_a/t?client=gtx&sl=en&tl=ar&q=' + q; },
+      get: function (j) { var x = j[0]; if (Array.isArray(x)) x = x[0]; return String(x); } },
+    { id: 'mm', bad: 0, url: function (q) { return 'https://api.mymemory.translated.net/get?langpair=en|ar&q=' + q; },
+      get: function (j) { return j.responseData.translatedText; } }
+  ];
+  st.trOk = 0; st.trFail = 0; st.trVia = ''; st.trErr = '';
+  function fetchT(url, ms) {
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var tm = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, ms);
+    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) { clearTimeout(tm); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); },
+      function (e) { clearTimeout(tm); throw e; });
   }
   function translate(t, cb) {
     var n = norm(t);
     if (GLOSS[n]) return cb(GLOSS[n]);
     if (cache[t]) return cb(cache[t]);
-    fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=' + encodeURIComponent(prep(t)))
-      .then(function (r) { return r.json(); })
-      .then(function (j) { var ar = j[0].map(function (x) { return x[0]; }).join(''); cacheN++; if (cacheN > 300) { cache = {}; cacheN = 0; } cache[t] = ar; cb(ar); })
-      .catch(function (e) { st.note = 'translate error ' + e; show(); });
+    var q = encodeURIComponent(prep(t)), now = Date.now(), order = ENG.filter(function (e) { return e.bad < now; });
+    if (!order.length) { ENG.forEach(function (e) { e.bad = 0; }); order = ENG.slice(); }
+    (function next(i) {
+      if (i >= order.length) { st.trFail++; show(); return; }
+      var e = order[i];
+      fetchT(e.url(q), 2500).then(function (j) {
+        var ar = e.get(j); if (!ar || !/[\u0600-\u06FF]/.test(ar)) throw new Error('empty');
+        st.trOk++; st.trVia = e.id; cacheN++; if (cacheN > 500) { cache = {}; cacheN = 0; } cache[t] = ar; cb(ar);
+      }).catch(function (err) {
+        st.trErr = e.id + ' ' + String(err && err.message || err).slice(0, 40);
+        e.bad = Date.now() + (/429|403/.test(st.trErr) ? 300000 : 30000);
+        next(i + 1);
+      });
+    })(0);
   }
   function onText(text, topFrac, botFrac) {
     st.lastText = Date.now();
@@ -595,10 +651,10 @@
   function tsend(kind, extra) {
     try {
       var m = (performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + 'MB' : '?';
-      var o = { k: kind, v: '0.5.5', sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
+      var o = { k: kind, v: '0.5.6', sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
         strm: (typeof state !== 'undefined' && state) ? !!state.streaming : null,
         frames: st.frames, keys: st.grabs, rec: st.recov, q: decoder ? decoder.decodeQueueSize : -1,
-        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60),
+        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
         hook: (typeof hk !== 'undefined') ? hk.calls : -1, auto: AUTO.tries, err: lastErr };
       if (extra) o.x = extra;
       var body = JSON.stringify(o);
@@ -613,7 +669,7 @@
   setTimeout(function () { tsend('boot'); }, 3000);
   window.addEventListener('beforeunload', function () { tsend('unload'); });
   try { tizen.systeminfo.addPropertyValueChangeListener('MEMORY', function (m) { tsend('lowmem', m.status); }); } catch (e) {}
-  setInterval(function () { pollCpu(); tsend('tick'); }, 5000);
+  setInterval(function () { pollCpu(); tsend('tick'); }, 15000);
 
   // ---------- 5. loop ----------
   setInterval(function () {
