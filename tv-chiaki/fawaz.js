@@ -116,7 +116,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.5.9 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.6.0 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -675,7 +675,7 @@ var COMMON = {"a":1,"about":1,"after":1,"again":1,"ah":1,"ain't":1,"all":1,"almo
     var now = Date.now(), live = now - lastPktAt < 5000;
     if (live && !liveSince) liveSince = now; if (!live) liveSince = 0;
     // picture stuck (PS5 not sending a fresh key frame): restart the remote-play link, the HDMI game is not touched
-    if (live && hdmiMode && !setOpen && liveSince && now - liveSince > 20000 && now - Math.max(lastOutAt, liveSince) > 9000 && now - wdAt > 30000) {
+    if (live && hdmiMode && !setOpen && liveSince && now - liveSince > 20000 && now - Math.max(lastOutAt, liveSince) > 12000 && now - wdAt > 45000) {
       wdAt = now; st.wd = (st.wd || 0) + 1; st.note = 'restart link #' + st.wd; lastTry = 0; AUTO.tries = 0; liveSince = 0;
       try { var ev = new KeyboardEvent('keydown', { bubbles: true }); Object.defineProperty(ev, 'keyCode', { get: function () { return 413; } }); document.dispatchEvent(ev); } catch (e) {}
       return;
@@ -703,32 +703,48 @@ var COMMON = {"a":1,"about":1,"after":1,"again":1,"ah":1,"ain't":1,"all":1,"almo
   function tsend(kind, extra) {
     try {
       var m = (performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + 'MB' : '?';
-      var o = { k: kind, v: '0.5.9', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
+      var o = { k: kind, v: '0.6.0', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
         strm: (typeof state !== 'undefined' && state) ? !!state.streaming : null,
         frames: st.frames, keys: st.grabs, rec: st.recov, q: decoder ? decoder.decodeQueueSize : -1,
-        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), wd: st.wd || 0, tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
+        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), wd: st.wd || 0, drops: st.drops || 0, maxDown: st.maxDown || 0, tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
         hook: (typeof hk !== 'undefined') ? hk.calls : -1, auto: AUTO.tries, err: lastErr };
       if (extra) o.x = extra;
       var body = JSON.stringify(o);
-      var host = 'https://ntfy.envs.net/'; // ntfy.sh allows only 250 messages a day per house
+      var host = 'https://ntfy.sh/'; // 250 messages/day per house: summary every 6 min
       if (kind === 'pagehide' || kind === 'visibility' || kind === 'unload') { try { if (navigator.sendBeacon && navigator.sendBeacon(host + TOPIC, body)) return; } catch (x) {} }
       fetch(host + TOPIC, { method: 'POST', body: body, keepalive: true }).then(function (r) { if (!r.ok) tfail = 'HTTP ' + r.status; }).catch(function (e) { tfail = String(e).slice(0, 30); });
     } catch (e) {}
   }
-  window.addEventListener('error', function (e) { lastErr = String(e && (e.message || e.type)) + ' @' + (e && e.filename ? String(e.filename).split('/').pop() + ':' + e.lineno : ''); tsend('error'); });
+  window.addEventListener('error', function (e) { lastErr = String(e && (e.message || e.type)) + ' @' + (e && e.filename ? String(e.filename).split('/').pop() + ':' + e.lineno : ''); if (Date.now() - (tsend.lastE || 0) > 600000) { tsend.lastE = Date.now(); tsend('error'); } });
   window.addEventListener('unhandledrejection', function (e) { lastErr = 'promise: ' + String(e && e.reason && (e.reason.message || e.reason)); });
   document.addEventListener('visibilitychange', function () { tsend('visibility', document.hidden ? 'hidden' : 'visible'); });
   window.addEventListener('pagehide', function () { tsend('pagehide'); });
-  setTimeout(function () { tsend('boot'); }, 3000);
+  setTimeout(function () { tsend('boot'); }, 60000);
   window.addEventListener('beforeunload', function () { tsend('unload'); });
-  try { tizen.systeminfo.addPropertyValueChangeListener('MEMORY', function (m) { tsend('lowmem', m.status); }); } catch (e) {}
-  setInterval(function () { pollCpu(); tsend('tick'); }, 15000);
+  try { tizen.systeminfo.addPropertyValueChangeListener('MEMORY', function (m) { if (Date.now() - (tsend.lastL || 0) > 600000) { tsend.lastL = Date.now(); tsend('lowmem', m.status); } }); } catch (e) {}
+  setInterval(function () { pollCpu(); }, 15000); setInterval(function () { tsend('tick'); }, 360000);
 
   // ---------- 5. loop ----------
+  var downSince = 0;
+  var pill = document.createElement('div'); pill.id = 'fzpill'; pill.textContent = '⟳ الترجمة عم ترجع…';
+  pill.style.cssText = 'position:fixed;top:24px;right:24px;z-index:2147483646;background:rgba(0,0,0,.55);color:#fff;font:600 22px sans-serif;padding:8px 16px;border-radius:20px;display:none;direction:rtl';
+  document.body.appendChild(pill);
+  var qcss = document.createElement('style');
+  qcss.textContent = 'body.fz-quiet .screen,body.fz-quiet .modal,body.fz-quiet .dialog,body.fz-quiet #stream-overlay{visibility:hidden!important}body.fz-quiet{background:transparent!important}';
+  document.head.appendChild(qcss);
   setInterval(function () {
     var v = document.getElementById('stream-video');
     var streaming = (Date.now() - lastPktAt < 4000) || (v && v.videoWidth > 0 && !v.paused); // packets keep coming even when the TV player is starved in HDMI mode
-    if (!streaming) { if (!setOpen) { sub.style.display = 'none'; sideL.el.style.display = 'none'; sideR.el.style.display = 'none'; } hdmiStop(); return; }
+    var nowL = Date.now();
+    if (!streaming) {
+      if (!setOpen) { sub.style.display = 'none'; sideL.el.style.display = 'none'; sideR.el.style.display = 'none'; }
+      if (!downSince) { downSince = nowL; st.drops = (st.drops || 0) + (hdmiOn ? 1 : 0); }
+      // a short drop (link restart, Wi-Fi hiccup): keep the game on screen, reconnect quietly behind it
+      if (hdmiOn && nowL - downSince < 90000 && nowL - AUTO.lastBack > 4000) { document.body.classList.add('fz-quiet'); pill.style.display = 'block'; return; }
+      document.body.classList.remove('fz-quiet'); pill.style.display = 'none'; hdmiStop(); return;
+    }
+    if (downSince) { st.maxDown = Math.max(st.maxDown || 0, Math.round((nowL - downSince) / 1000)); downSince = 0; }
+    document.body.classList.remove('fz-quiet'); pill.style.display = 'none';
     if (hdmiMode) { hdmiStart(); v.muted = true; } else { v.muted = false; }
     if (busy && Date.now() - lastProc > 6000) busy = false;
   }, 150);
