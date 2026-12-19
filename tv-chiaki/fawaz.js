@@ -116,7 +116,7 @@
   var st = { grabs: 0, frames: 0, decErr: '', ocrMs: 0, en: '', ar: '', note: '', lastText: 0 };
   function show() {
     if (!DBG) return;
-    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.6.0 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
+    dbgText.textContent = 'hook: ' + (typeof hk !== 'undefined' ? hk.installed + ' calls=' + hk.calls + ' keys=' + hk.keys + '\n' + hk.info + '\napi: ' + hk.api  : '') + '\n' + 'FAWAZ v0.6.1 runs=' + ocrRuns + ' ocr:' + (workerReady ? 'ready' : 'loading') + (st.ocrErr ? '(' + st.ocrErr + ')' : '') + '  keys=' + st.grabs + ' frames=' + st.frames + ' rec=' + st.recov + ' codec=' + curCodec + ' hw=' + st.hw + ' hevcOK=' + st.hevcOk + ' q=' + (decoder ? decoder.decodeQueueSize : '-') + ' drop=' + qDrop + ' ocr=' + st.ocrMs + 'ms\n' +
       (st.decErr ? 'decoder: ' + st.decErr + '\n' : '') + (st.hdmi ? st.hdmi + '\n' : '') + (st.note ? st.note + '\n' : '') +
       'EN: ' + st.en + '\nAR: ' + st.ar;
   }
@@ -339,7 +339,7 @@
   }
   var lastAsk = 0;
   function askIdr() { var n = Date.now(); if (n - lastAsk < 2500) return; lastAsk = n; st.recov++; try { fzbc.postMessage('idr'); } catch (e) {} }
-  var lastPktAt = 0, lastOutAt = 0, wdAt = 0, liveSince = 0;
+  var lastPktAt = 0, lastOutAt = 0, wdAt = 0, liveSince = 0, lrAt = 0, avcForce = false, pkN = 0, kyN = 0;
   // ---- AVC (length-prefixed) mode for H.264: lets us restart the decoder on ANY frame after an error ----
   var avcSps = null, avcPps = null, avcDesc = null, avcCodec = '';
   function nalsOf(u) {
@@ -391,7 +391,8 @@
     if (!keep.length) return;
     if (!decoder) {
       // the TV's decoder only restarts on a real key frame (IDR) -> ask the PS5 for one and wait
-      if (!idr && !avcFirst) { askIdr(); return; }
+      if (!idr && !avcFirst && !avcForce) { askIdr(); return; }
+      avcForce = false;
       decoder = makeAvcDecoder(); if (!decoder) return; avcFresh = true; avcFirst = false;
     }
     if (decoder.decodeQueueSize > 60) { qDrop++; try { decoder.close(); } catch (x) {} decoder = null; return; }
@@ -405,7 +406,7 @@
     } catch (e) { st.decErr = 'avc decode ' + e.message; st.recov++; try { decoder.close(); } catch (x) {} decoder = null; }
   }
   function onPkt(bytes, key, codec) {
-    lastPktAt = Date.now();
+    lastPktAt = Date.now(); pkN++; if (key) kyN++;
     if ((codec || curCodec) === 'h264' && typeof VideoDecoder !== 'undefined') { curCodec = 'h264'; return onAvcPkt(bytes); }
     if (codec && codec !== curCodec) { curCodec = codec; try { decoder && decoder.close(); } catch (e) {} decoder = null; needKey = true; psHdr = null; }
     if (key) { var p = extractPS(bytes, curCodec); if (p) psHdr = p; }
@@ -674,8 +675,16 @@ var COMMON = {"a":1,"about":1,"after":1,"again":1,"ah":1,"ain't":1,"all":1,"almo
   setInterval(function () {
     var now = Date.now(), live = now - lastPktAt < 5000;
     if (live && !liveSince) liveSince = now; if (!live) liveSince = 0;
-    // picture stuck (PS5 not sending a fresh key frame): restart the remote-play link, the HDMI game is not touched
-    if (live && hdmiMode && !setOpen && liveSince && now - liveSince > 20000 && now - Math.max(lastOutAt, liveSince) > 12000 && now - wdAt > 45000) {
+    // picture stuck while packets still arrive = only OUR decoder is stuck: fix it locally, the PS5 link is never touched
+    var stall = (live && liveSince) ? now - Math.max(lastOutAt, liveSince) : 0;
+    if (stall > 5000 && now - lrAt > 5000) {
+      lrAt = now; st.lr = (st.lr || 0) + 1; st.note = 'decoder reset #' + st.lr;
+      try { decoder && decoder.close(); } catch (e) {} decoder = null; needKey = true;
+      if (stall > 10000) avcForce = true; // no key frame came: restart on the next frame of any kind
+      lastAsk = 0; askIdr();
+    }
+    // last resort only (should practically never happen): 3 minutes with packets but not one picture
+    if (live && hdmiMode && !setOpen && stall > 180000 && now - wdAt > 300000) {
       wdAt = now; st.wd = (st.wd || 0) + 1; st.note = 'restart link #' + st.wd; lastTry = 0; AUTO.tries = 0; liveSince = 0;
       try { var ev = new KeyboardEvent('keydown', { bubbles: true }); Object.defineProperty(ev, 'keyCode', { get: function () { return 413; } }); document.dispatchEvent(ev); } catch (e) {}
       return;
@@ -703,11 +712,12 @@ var COMMON = {"a":1,"about":1,"after":1,"again":1,"ah":1,"ain't":1,"all":1,"almo
   function tsend(kind, extra) {
     try {
       var m = (performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + 'MB' : '?';
-      var o = { k: kind, v: '0.6.0', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
+      var o = { k: kind, v: '0.6.1', n: ++tseq, tf: tfail, sys: sysMem(), cpu: cpuLoad, pkt: Math.round((Date.now() - lastPktAt) / 1000), scr: (document.querySelector('.screen.active, .screen:not(.hidden)') || {}).id || '', up: Math.round((Date.now() - T0) / 1000), mem: m,
         strm: (typeof state !== 'undefined' && state) ? !!state.streaming : null,
         frames: st.frames, keys: st.grabs, rec: st.recov, q: decoder ? decoder.decodeQueueSize : -1,
-        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), wd: st.wd || 0, drops: st.drops || 0, maxDown: st.maxDown || 0, tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
+        ocr: workerReady ? 'ready' : 'load', runs: ocrRuns, ocrMs: st.ocrMs, dec: st.decErr, note: st.note, hdmi: st.hdmi, en: (st.en || '').slice(0, 60), ar: (st.ar || '').slice(0, 40), wd: st.wd || 0, lr: st.lr || 0, pk: pkN, ky: kyN, hkw: (typeof hk !== 'undefined') ? String(hk.installed).slice(-24) : '', drops: st.drops || 0, maxDown: st.maxDown || 0, tr: st.trOk + '/' + st.trFail + ' ' + st.trVia + ' ' + st.trErr,
         hook: (typeof hk !== 'undefined') ? hk.calls : -1, auto: AUTO.tries, err: lastErr };
+      pkN = 0; kyN = 0;
       if (extra) o.x = extra;
       var body = JSON.stringify(o);
       var host = 'https://ntfy.sh/'; // 250 messages/day per house: summary every 6 min

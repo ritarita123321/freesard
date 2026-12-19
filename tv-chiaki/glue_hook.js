@@ -10,7 +10,19 @@
     // so the 16 chiaki threads don't each receive (and copy) every video packet
     var vc = null;
     function vpost(m) { if (!vc) vc = new BroadcastChannel('fawazv'); vc.postMessage(m); }
-    var skip = false;
+    var skip = false, dropNext = false, wrap = 0, sk = 0;
+    // HDMI mode: swallow non-key packets INSIDE the player call so chiaki sees success
+    // (throwing made chiaki report a corrupt frame to the PS5 ~60 times a second -> stalls / drops)
+    function tryWrap() {
+      if (wrap) return;
+      try {
+        var T = (typeof tizentvwasm !== 'undefined') && tizentvwasm.SideThreadElementaryMediaTrack;
+        if (!T || typeof T.appendPacketSync !== 'function') return;
+        var o = T.appendPacketSync, f = function () { if (dropNext) { dropNext = false; sk++; return; } return o.apply(this, arguments); };
+        T.appendPacketSync = f;
+        wrap = (T.appendPacketSync === f) ? 1 : -1;
+      } catch (e) { wrap = -1; }
+    }
     bc.onmessage = function (e) { if (e.data === 'hdmi1') skip = true; else if (e.data === 'hdmi0') skip = false; else if (e.data === 'idr') { want = true; forced = false; } };
     function u8of(r) {
       if (!r) return null;
@@ -65,14 +77,15 @@
             } else if (sending) {
               vpost({ pkt: u.slice(0), key: false, codec: codec || 'h264' });
             }
+            dropNext = false;
             if (want && !s.key && !forced) { forced = true; want = false; throw new Error('fawaz: request IDR'); }
-            if (skip && !s.key) throw new Error('fawaz: hdmi skip'); // TV player gets nothing, HDMI picture stays
+            if (skip && !s.key) { tryWrap(); if (wrap === 1) dropNext = true; else throw new Error('fawaz: hdmi skip'); } // TV player gets nothing, HDMI picture stays
           }
         } catch (e) { if (e && /fawaz/.test(e.message)) throw e; }
         var now = Date.now();
         if (now - lastStat > 2000) {
           lastStat = now;
-          vpost({ stat: { calls: calls, vids: vids, keys: keys, kinds: kinds + ' ' + codec + ' nal:' + Object.keys(nalSeen).join(','), hooked: hooked.join(',') } });
+          vpost({ stat: { calls: calls, vids: vids, keys: keys, kinds: kinds + ' ' + codec + ' nal:' + Object.keys(nalSeen).join(','), hooked: hooked.join(',') + ' wrap:' + wrap + ' sk:' + sk } });
         }
         return r;
       };
